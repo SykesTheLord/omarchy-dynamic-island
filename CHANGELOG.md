@@ -6,6 +6,10 @@
   as the island (side bubbles included), so the widgets beside it slide out with the island's
   spring instead of being covered, and back when it shrinks. Optional; see the README.
   `dynamic-island-bar-setup` and the Home page's setup card leave it where it is.
+- Connection banners: a Bluetooth device (with its battery), Wi-Fi, Ethernet or a VPN connecting
+  or disconnecting peeks for a moment. Event-driven (Quickshell's Bluetooth service and
+  `nmcli monitor`); `peekOnConnection` (default `true`) turns it off.
+  Reicon icons for them added to `tools/build-icons.py`.
 
 ## 1.20.6
 
