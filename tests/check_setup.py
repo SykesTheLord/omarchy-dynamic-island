@@ -1,9 +1,12 @@
 """bin/dynamic-island-agent-setup and bin/dynamic-island-runtime, in a
 throwaway home: other people's hooks, plugins and permissions survive."""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -65,6 +68,51 @@ with tempfile.TemporaryDirectory() as tmp:
     # Hooks in a shape we do not know are left alone.
     f.write_text('{"hooks": ["?"]}')
     assert setup("claude").returncode != 0 and f.read_text() == '{"hooks": ["?"]}'
+
+    # Someone else changes the settings after they were read: theirs is kept,
+    # ours is added to it. If it never holds still, the file is left alone.
+    loader = importlib.machinery.SourceFileLoader("agent_setup", str(SETUP))
+    sys.dont_write_bytecode = True
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_setup", loader))
+    loader.exec_module(mod)
+    f = home / "race/settings.json"
+    f.parent.mkdir()
+    mkstemp = mod.tempfile.mkstemp
+
+    def meddle(times):
+        """Another program saves the file while ours is being written."""
+        left = [times]
+
+        def fake(*args, **kwargs):
+            if left[0]:
+                left[0] -= 1
+                f.write_text(json.dumps({"permissions": left[0], "hooks": {"Stop": [{"hooks": [other]}]}}))
+            return mkstemp(*args, **kwargs)
+        mod.tempfile.mkstemp = fake
+
+    for exists in (True, False):
+        for times in (1, 3):
+            f.unlink(missing_ok=True)
+            if exists:
+                f.write_text('{"permissions": "old"}')
+            meddle(times)
+            mod.install_hooks(str(f), "claude", mod.CLAUDE_EVENTS)
+            now = json.loads(f.read_text())
+            assert now["permissions"] == 0 and {"hooks": [other]} in now["hooks"]["Stop"] and mod.has_ours(now), now
+            assert len(list(f.parent.glob("*.bak.*"))) == 1
+            meddle(0)
+            mod.remove_hooks(str(f))
+            assert json.loads(f.read_text()) == {"permissions": 0, "hooks": {"Stop": [{"hooks": [other]}]}}
+            for b in f.parent.glob("*.bak.*"):
+                b.unlink()
+    meddle(99)
+    try:
+        mod.install_hooks(str(f), "claude", mod.CLAUDE_EVENTS)
+        raise AssertionError("wrote over a changing file")
+    except SystemExit:
+        pass
+    assert not mod.has_ours(json.loads(f.read_text())) and [p.name for p in f.parent.iterdir()] == [f.name]
+    mod.tempfile.mkstemp = mkstemp
 
     # OpenCode: another plugin at the path is never replaced or removed.
     plug = home / ".config/opencode/plugins/dynamic-island.js"

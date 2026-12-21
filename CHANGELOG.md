@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.3
+
+- Connecting or disconnecting an agent no longer loses a change another program makes to the same
+  settings file at that moment: the file is replaced only if it is still the version that was read,
+  otherwise the island's hooks are applied again to the new one.
+
 ## 2.0.2
 
 - A message that can't be typed key by key into the session's window (emoji, another script) is no
