@@ -8,20 +8,26 @@
   agents: claude, codex, antigravity, opencode, or "all"
   (`--remove gemini` still cleans up hooks from older versions)
 
-Every config file is backed up before it is changed, and only entries that
-point at this plugin are ever added or removed.
+Every config file is backed up before it is changed (backup and new file keep
+its permissions; a new file is private), and only handlers that run this
+plugin's hook are ever added or removed.
 """
 
 import json
 import os
-import shutil
+import stat
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.path.join(HERE, "dynamic-island-hook")
 OPENCODE_PLUGIN = os.path.join(HERE, "..", "agents", "opencode", "dynamic-island.js")
 HOME = os.path.expanduser("~")
+# Commands this plugin has registered: from here, or from where Omarchy
+# installs it. Anything else, however similar, belongs to someone else.
+OWN_HOOKS = {HOOK, os.path.join(HOME, ".config", "omarchy", "plugins",
+                                "io.github.zakariaelkhadir.dynamic-island", "bin", "dynamic-island-hook")}
 XDG_CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 
 AGENTS = ["claude", "codex", "antigravity", "opencode"]
@@ -75,42 +81,89 @@ def load(path):
     return json.loads(text) if text else {}
 
 
+def write_private(path, data, mode):
+    """A new file at path, never readable by others while it is written."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        os.fchmod(f.fileno(), mode)
+
+
 def save(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # A symlinked config (dotfiles) stays a symlink: its target is replaced.
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    mode = 0o600
     if os.path.exists(path):
-        shutil.copy2(path, f"{path}.bak.dynamic-island.{int(time.time())}")
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp, path)
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        with open(path, "rb") as f:
+            before = f.read()
+        write_private(f"{path}.bak.dynamic-island.{time.time_ns()}", before, mode)
+    fd, tmp = tempfile.mkstemp(prefix=".dynamic-island.", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            os.fchmod(f.fileno(), mode)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
-def is_ours(entry):
-    if not isinstance(entry, dict):
+def is_ours(handler):
+    """A handler that runs this plugin's own hook, and nothing else."""
+    if not isinstance(handler, dict):
         return False
-    if "dynamic-island-hook" in str(entry.get("command", "")):
-        return True
-    return any("dynamic-island-hook" in str(h.get("command", "")) for h in entry.get("hooks", []) if isinstance(h, dict))
+    command = handler.get("command")
+    return isinstance(command, str) and any(
+        command == hook or command.startswith(hook + " --agent ") for hook in OWN_HOOKS)
+
+
+def hook_events(settings):
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    if not isinstance(settings, dict) or not (hooks is None or isinstance(hooks, dict)):
+        raise SystemExit("Unexpected hooks in the agent's settings: left untouched")
+    return hooks or {}
 
 
 def strip(settings):
-    hooks = settings.get("hooks") or {}
-    for event in list(hooks):
-        if not isinstance(hooks[event], list):
+    """Take out this plugin's handlers. Everything else stays, including
+    other handlers that share a matcher group with one of them."""
+    hooks = hook_events(settings)
+    removed = False
+    for event, entries in list(hooks.items()):
+        if not isinstance(entries, list):
             continue
-        hooks[event] = [e for e in hooks[event] if not is_ours(e)]
-        if not hooks[event]:
+        kept = []
+        for entry in entries:
+            if is_ours(entry):                      # Antigravity's flat events
+                continue
+            group = entry.get("hooks") if isinstance(entry, dict) else None
+            if isinstance(group, list) and any(is_ours(h) for h in group):
+                rest = [h for h in group if not is_ours(h)]
+                if not rest:
+                    continue
+                entry = {**entry, "hooks": rest}
+            kept.append(entry)
+        if kept == entries:
+            continue
+        removed = True
+        if kept:
+            hooks[event] = kept
+        else:
             del hooks[event]
-    if hooks:
-        settings["hooks"] = hooks
-    else:
+    if removed and not hooks:
         settings.pop("hooks", None)
 
 
 def has_ours(settings):
-    return any(is_ours(e) for entries in (settings.get("hooks") or {}).values()
-               if isinstance(entries, list) for e in entries)
+    for entries in hook_events(settings).values():
+        for entry in entries if isinstance(entries, list) else []:
+            group = entry.get("hooks") if isinstance(entry, dict) else None
+            if is_ours(entry) or (isinstance(group, list) and any(is_ours(h) for h in group)):
+                return True
+    return False
 
 
 def install_hooks(path, agent, events, seconds=True, matcher="*"):
@@ -157,6 +210,16 @@ def install_antigravity(path):
     save(path, settings)
 
 
+def opencode_ours(target):
+    """The link this plugin made (also one left dangling by a moved plugin)."""
+    if not os.path.islink(target):
+        return False
+    link = os.path.join(os.path.dirname(target), os.readlink(target))
+    tail = os.path.join("agents", "opencode", "dynamic-island.js")
+    own = {os.path.join(os.path.dirname(os.path.dirname(hook)), tail) for hook in OWN_HOOKS}
+    return os.path.normpath(link) in {os.path.normpath(p) for p in own}
+
+
 def install(agent):
     if agent == "claude":
         install_hooks(claude_file(), agent, CLAUDE_EVENTS)
@@ -170,9 +233,12 @@ def install(agent):
     if agent == "opencode":
         target = opencode_file()
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        if os.path.lexists(target):
+        if opencode_ours(target):
             os.remove(target)
-        os.symlink(os.path.realpath(OPENCODE_PLUGIN), target)
+        try:
+            os.symlink(os.path.realpath(OPENCODE_PLUGIN), target)   # never replaces a file
+        except FileExistsError:
+            raise SystemExit(f"Another OpenCode plugin is already at {target}: left untouched")
         return target
     raise SystemExit(f"Unknown agent: {agent} (choose from {', '.join(AGENTS)})")
 
@@ -188,7 +254,7 @@ def remove(agent):
         remove_hooks(antigravity_file())
     elif agent == "opencode":
         target = opencode_file()
-        if os.path.islink(target) and "dynamic-island" in os.readlink(target):
+        if opencode_ours(target):
             os.remove(target)
 
 
@@ -196,13 +262,13 @@ def status():
     def hooked(path):
         try:
             return has_ours(load(path))
-        except (OSError, ValueError):
+        except (OSError, ValueError, SystemExit):
             return False
     return {
         "claude": hooked(claude_file()),
         "codex": hooked(codex_file()),
         "antigravity": hooked(antigravity_file()),
-        "opencode": os.path.lexists(opencode_file()),
+        "opencode": opencode_ours(opencode_file()),
     }
 
 

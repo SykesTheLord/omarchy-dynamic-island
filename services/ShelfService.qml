@@ -86,6 +86,7 @@ Item {
   Process {
     id: clipboard
     command: ["sh", "-c", `
+      umask 077
       dir="$1"
       types=$(wl-paste --list-types 2>/dev/null) || { echo empty; exit 0; }
       has() { printf '%s\n' "$types" | grep -qx "$1"; }
@@ -96,18 +97,20 @@ Item {
       if has x-special/gnome-copied-files; then
         echo files; wl-paste -n -t x-special/gnome-copied-files | head -c 65536 | grep '^file://' | head -n 24; exit 0
       fi
-      mkdir -p "$dir"
+      mkdir -p "$dir" && [ -O "$dir" ] && chmod 700 "$dir" || { echo empty; exit 0; }
+      tmp=$(mktemp "$dir/.paste.XXXXXX") || { echo empty; exit 0; }
+      trap 'rm -f "$tmp"' EXIT
       img=$(printf '%s\n' "$types" | grep -m1 '^image/')
       if [ -n "$img" ]; then
         ext=\${img#image/}; ext=\${ext%%+*}; [ "$ext" = jpeg ] && ext=jpg
         # Up to 50 MiB; anything bigger is dropped rather than half-saved.
-        tmp="$dir/.paste"; wl-paste -t "$img" | head -c 52428801 > "$tmp" || exit 0
+        wl-paste -t "$img" | head -c 52428801 > "$tmp" || exit 0
         [ "$(stat -c %s "$tmp")" -le 52428800 ] || { rm -f "$tmp"; echo empty; exit 0; }
         f="$dir/Pano-$(sha1sum "$tmp" | cut -c1-8).$ext"
         mv -f "$tmp" "$f"; echo image; echo "$f"; exit 0
       fi
       if printf '%s\n' "$types" | grep -q '^text/plain'; then
-        tmp="$dir/.paste"; wl-paste -n -t text/plain | head -c 10485760 > "$tmp" || exit 0
+        wl-paste -n -t text/plain | head -c 10485760 > "$tmp" || exit 0
         [ -s "$tmp" ] || { rm -f "$tmp"; echo empty; exit 0; }
         # A copied path is the file itself.
         p=$(head -c 4096 "$tmp")
@@ -175,9 +178,18 @@ Item {
     store.setText(JSON.stringify(items))
   }
 
+  // Private: what is on the shelf, and the clips saved on it, are nobody
+  // else's business. Also closes what older versions left readable.
   Process {
     running: true
-    command: ["mkdir", "-p", shelf.stateDir]
+    command: ["sh", "-c", `
+      umask 077
+      mkdir -p "$1" && [ -O "$1" ] && chmod 700 "$1" || exit 1
+      [ -e "$1/shelf.json" ] || : > "$1/shelf.json"
+      chmod 600 "$1/shelf.json"
+      [ -d "$1/clips" ] || exit 0
+      chmod 700 "$1/clips"
+      find "$1/clips" -maxdepth 1 -type f -exec chmod 600 {} +`, "sh", shelf.stateDir]
   }
 
   FileView {

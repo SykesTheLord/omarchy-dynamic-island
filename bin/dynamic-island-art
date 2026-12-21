@@ -28,7 +28,7 @@ MAX_SIDE=4096
 SIZE=256
 KEEP=64
 
-dir="${XDG_RUNTIME_DIR:-/tmp}/dynamic-island"
+dir=$("$(dirname "$(realpath "$0")")/dynamic-island-runtime" 2>/dev/null) || exit 0
 art="$dir/art"
 mkdir -p -m 700 "$dir" "$art" 2>/dev/null || exit 0
 # Ours, a real directory, private: nothing to follow or share.

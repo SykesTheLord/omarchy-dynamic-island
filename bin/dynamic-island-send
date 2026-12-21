@@ -6,7 +6,7 @@
 #   permission prompt from the island); no message, no Enter.
 #   pids: the hook's ancestor chain. The message is read from stdin and only
 #   ever passed on through stdin or a socket (tmux load-buffer, Hyprland's
-#   socket, wtype -): never as a command-line argument, which any local user
+#   socket, wl-copy): never as a command-line argument, which any local user
 #   could read from /proc.
 #
 #   inside tmux  the text goes straight to the session's pane, in the
@@ -15,14 +15,13 @@
 #                at its address (bin/dynamic-island-keys), then Enter, also
 #                aimed at it: nothing is focused and no other window can get
 #                the text or the Enter, whatever you do meanwhile
-#   draft        when a character has no key on the active layout (emoji,
-#                another script) or Hyprland has no send_shortcut: the window
-#                is focused and the text typed there, a little at a time,
-#                only while it still has focus. Enter is never pressed: you
-#                send it yourself, in that terminal
+#   copied       when a character has no key on the active layout (emoji,
+#                another script) or Hyprland has no send_shortcut: nothing
+#                is typed anywhere. The message goes on the clipboard and the
+#                session's window comes forward, for you to paste and send
 #
 # Exit status: 0 sent, 1 no session window found or sending failed,
-#              2 nothing to type with, 3 left as a draft (not sent).
+#              3 on the clipboard instead (not sent).
 
 key=""
 if [[ ${1:-} == --key ]]; then
@@ -39,7 +38,7 @@ for pid in "$@"; do [[ $pid =~ ^[0-9]+$ ]] && pids+="$pid "; done
 
 # ---- tmux: a pane whose shell is in the session's ancestor chain
 for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
-  [[ -S $sock ]] || continue
+  [[ -S $sock && -O $sock ]] || continue
   while read -r pane_pid pane; do
     if [[ $pids == *" $pane_pid "* ]]; then
       if [[ -n $key ]]; then
@@ -73,20 +72,13 @@ fi
 printf '%s' "$text" | "$bin/dynamic-island-keys" --submit "$target"
 case $? in
   0) exit 0 ;;
-  3) ;;          # cannot be typed that way: leave it as a draft
+  3) ;;          # cannot be typed that way: copy it
   *) exit 1 ;;
 esac
 
-# ---- draft: focus the window and type while it keeps focus; no Enter
-command -v wtype >/dev/null || exit 2
+# ---- copied: typing into whatever has focus could reach another app, so
+# nothing is typed; you paste it
+printf '%s' "$text" | wl-copy --type text/plain >/dev/null 2>&1 || exit 1
 hyprctl dispatch "hl.dsp.focus({ window = \"address:$target\" })" >/dev/null 2>&1 ||
-  hyprctl dispatch focuswindow "address:$target" >/dev/null
-# Let the island hand keyboard focus back and the window come forward.
-sleep 0.35
-export LC_ALL=C.UTF-8   # slices below count characters, not bytes
-for (( i = 0; i < ${#text}; i += 24 )); do
-  active=$(hyprctl activewindow -j 2>/dev/null | jq -r '.address // empty')
-  [[ $active == "$target" ]] || exit 1
-  printf '%s' "${text:i:24}" | wtype - || exit 1
-done
+  hyprctl dispatch focuswindow "address:$target" >/dev/null 2>&1
 exit 3

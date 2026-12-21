@@ -4,6 +4,7 @@
 .pragma library
 
 var en = {
+  "Bağlanamadı": "Could not connect",
   "Kapalı|noise": "Off",
   "Ortam sesi": "Ambient",
   "Gürültü engelleme": "Noise cancel",
@@ -188,8 +189,8 @@ var en = {
   "Gönder": "Send",
   "Mesaj gönderildi": "Message sent",
   "Gönderilemedi": "Couldn't send",
-  "Taslak olarak bırakıldı": "Left as a draft",
-  "Göndermek için terminalde Enter'a bas": "Press Enter in the terminal to send it",
+  "Mesaj kopyalandı": "Message copied",
+  "Göndermek için terminale yapıştır": "Paste it in the terminal to send it",
   "Oturumun terminal penceresi bulunamadı": "The session's terminal window wasn't found",
   "ya da tıkla: kopyaladığını rafa ekle": "or click to shelve what you copied",
   "Henüz bir şey yok": "Nothing yet",
@@ -214,6 +215,7 @@ var en = {
 }
 
 var es = {
+  "Bağlanamadı": "No se pudo conectar",
   "Kapalı|noise": "No",
   "Ortam sesi": "Ambiente",
   "Gürültü engelleme": "Cancelación",
@@ -398,8 +400,8 @@ var es = {
   "Gönder": "Enviar",
   "Mesaj gönderildi": "Mensaje enviado",
   "Gönderilemedi": "No se pudo enviar",
-  "Taslak olarak bırakıldı": "Quedó como borrador",
-  "Göndermek için terminalde Enter'a bas": "Pulsa Intro en la terminal para enviarlo",
+  "Mesaj kopyalandı": "Mensaje copiado",
+  "Göndermek için terminale yapıştır": "Pégalo en la terminal para enviarlo",
   "Oturumun terminal penceresi bulunamadı": "No se encontró la ventana de terminal de la sesión",
   "ya da tıkla: kopyaladığını rafa ekle": "o haz clic para guardar lo que copiaste",
   "Henüz bir şey yok": "Nada todavía",
@@ -424,6 +426,7 @@ var es = {
 }
 
 var ru = {
+  "Bağlanamadı": "Не удалось подключить",
   "Kapalı|noise": "Выкл.",
   "Ortam sesi": "Фон",
   "Gürültü engelleme": "Шумоподавление",
@@ -608,8 +611,8 @@ var ru = {
   "Gönder": "Отправить",
   "Mesaj gönderildi": "Сообщение отправлено",
   "Gönderilemedi": "Не удалось отправить",
-  "Taslak olarak bırakıldı": "Оставлено как черновик",
-  "Göndermek için terminalde Enter'a bas": "Нажмите Enter в терминале, чтобы отправить",
+  "Mesaj kopyalandı": "Сообщение скопировано",
+  "Göndermek için terminale yapıştır": "Вставьте в терминал, чтобы отправить",
   "Oturumun terminal penceresi bulunamadı": "Окно терминала сессии не найдено",
   "ya da tıkla: kopyaladığını rafa ekle": "или нажми, чтобы положить скопированное",
   "Henüz bir şey yok": "Пока пусто",

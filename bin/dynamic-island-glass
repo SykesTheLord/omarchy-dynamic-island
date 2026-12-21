@@ -12,9 +12,8 @@
 
 set -u
 command -v hyprctl >/dev/null || exit 0
-dir="${XDG_RUNTIME_DIR:-/tmp}/dynamic-island"
+dir=$("$(dirname "$(realpath "$0")")/dynamic-island-runtime") || exit 0
 saved="$dir/blur-before"
-mkdir -p -m 700 "$dir"
 
 opt() {
   hyprctl getoption "decoration:blur:$1" -j 2>/dev/null |

@@ -475,11 +475,12 @@ Item {
 
   Connections {
     target: agentsSvc
+    function onInstallFailed(message) { island.peek("terminal", I18n.t("Bağlanamadı"), message, Theme.red, 4000) }
     function onMessageSent(sessionId, result) {
       var s = agentsSvc.sessions[sessionId]
       var name = s ? (s.project || island.profile(s.agent).name) : ""
       if (result === "sent") island.peek("agent:" + (s ? s.agent : island.agentId), I18n.t("Mesaj gönderildi"), name, Theme.green, 1500)
-      else if (result === "draft") island.peek("terminal", I18n.t("Taslak olarak bırakıldı"), I18n.t("Göndermek için terminalde Enter'a bas"), Theme.orange, 3200)
+      else if (result === "copied") island.peek("terminal", I18n.t("Mesaj kopyalandı"), I18n.t("Göndermek için terminale yapıştır"), Theme.orange, 3200)
       else island.peek("terminal", I18n.t("Gönderilemedi"), I18n.t("Oturumun terminal penceresi bulunamadı"), Theme.red, 2600)
     }
   }

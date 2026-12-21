@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.2
+
+- A message that can't be typed key by key into the session's window (emoji, another script) is no
+  longer typed into the focused window: it is copied, and you paste it in the terminal.
+- Connecting or disconnecting an agent touches only the island's own hook handlers. Others in the
+  same matcher group stay, a similar hook from another plugin is not taken for the island's, and
+  connecting OpenCode stops if a different plugin is already at its path.
+- The agent socket needs a verified private runtime directory (`bin/dynamic-island-runtime`): the
+  session's own, never `/tmp`. Without one the agent integration stays off. The hooks check the same
+  before they send anything.
+- Shelf clips and the shelf's list are readable only by you (older ones are closed too), temporary
+  files are created securely, and agent settings and their backups keep the file's permissions.
+
 ## 2.0.1
 
 - Messages to an agent session (outside tmux) go only to that session's terminal window: every

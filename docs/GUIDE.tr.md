@@ -77,7 +77,7 @@ Retro 82 temasıyla **Omarchy teması** görünümü (Buds sayfası örnek veri 
   akış kaydırılabilir (tekerlek ya da sürükleme); en alttayken yeni çıktıyı izler. Köşedeki ok
   akışı büyütür ve çıktıların tamamını kesmeden gösterir.
 - **Mesaj kutusu**: akışın altına yazıp Enter'a basın, mesaj o oturuma gider. tmux içindeyse arka
-  planda doğrudan gönderilir; değilse oturumun kendi terminal penceresi öne alınıp yazılır (`wtype`).
+  planda doğrudan gönderilir; değilse tuşlar, öne almadan, yalnızca oturumun kendi terminal penceresine gider. Klavye düzeninin yazamadığı mesaj (emoji, başka alfabe) kopyalanır; terminale siz yapıştırırsınız.
   Pencere tam olarak bulunamazsa hiçbir şey yazılmaz. İzin ya da soru açıkken kapalıdır.
 - **İzinler**: araç, dosya/komut, renkli diff; **İzin ver / Her zaman / Reddet**. Ada, ajanın terminal
   sorusuyla yarışır: hangisinden cevap verirseniz diğeri kapanır.
@@ -146,7 +146,7 @@ Klavye (ada odaktayken): `Esc` kapat/reddet · `Enter`/`Y` izin ver · `A` her z
 ## Gereksinimler
 
 - Omarchy 4 (Quickshell tabanlı `omarchy-shell`) ve Hyprland
-- Omarchy'de zaten var: `python3`, `jq`, `wl-clipboard`, `wtype`, `tmux`, `pw-play`,
+- Omarchy'de zaten var: `python3`, `jq`, `wl-clipboard`, `tmux`, `pw-play`,
   `notify-send`, `xdg-open`, `nautilus`, ImageMagick (`magick`, albüm kapakları için)
 - İsteğe bağlı:
   - [`cava`](https://github.com/karlstav/cava) (`sudo pacman -S cava`): ambiyans ışığı sesle hareket

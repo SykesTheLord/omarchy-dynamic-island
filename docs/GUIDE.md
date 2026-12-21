@@ -99,8 +99,9 @@ right from the island.
   to watch that one. It scrolls (wheel or drag) and follows new output while you are at the
   bottom; the corner arrow makes it taller and shows every line of output, nothing cut.
 - **Message box**: type under the feed and press Enter to send it to that session's prompt. In
-  tmux it goes straight to the pane in the background; otherwise the session's own terminal window
-  is focused and the text typed into it (`wtype`). It never guesses a window: if the session's
+  tmux it goes straight to the pane in the background; otherwise every key goes to the session's own
+  terminal window, without focusing it. A message the keyboard layout can't type (emoji, another
+  script) is copied instead, for you to paste there. It never guesses a window: if the session's
   window can't be found exactly, nothing is typed. Disabled while a permission or question is open.
 - **Permissions**: tool, file or command, colored diff; **Allow / Always / Deny**. The agent races
   the island against its own terminal prompt: answer in either place, the other one closes.
@@ -171,7 +172,7 @@ Keyboard while the island has focus: `Esc` close or deny · `Enter`/`Y` allow ·
 ## Requirements
 
 - Omarchy 4 (the Quickshell-based `omarchy-shell`) on Hyprland
-- Already part of Omarchy: `python3`, `jq`, `wl-clipboard`, `wtype`, `tmux`, `pw-play`,
+- Already part of Omarchy: `python3`, `jq`, `wl-clipboard`, `tmux`, `pw-play`,
   `notify-send`, `xdg-open`, `nautilus`, ImageMagick (`magick`, for album art)
 - Optional:
   - [`cava`](https://github.com/karlstav/cava) (`sudo pacman -S cava`): the ambient light moves with
