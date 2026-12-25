@@ -168,6 +168,25 @@ Item {
   readonly property bool lightMode: appearance === "light"
     || (themed && Theme.luminance(themeBase) > 0.4)
   readonly property color themeBg: Theme.mix(themeBase, Qt.rgba(0, 0, 0, 1), lightMode ? 0.05 : 0.14)
+  // ---- part of the bar
+  // Following the theme with its widget on the bar, the closed island is no
+  // pill on the bar but part of it: no surface of its own (the bar's shows,
+  // opaque, glassy or clear), and the bar's own text color, size and weight.
+  // The clock stays in the middle and activities stand on either side of it.
+  // It takes on its surface as it opens.
+  readonly property var barHost: BarRoom.hosts[screenName] || null
+  readonly property bool inBar: themed && barHost !== null
+  readonly property color compactInk: inBar ? barHost.ink : Theme.fg
+  readonly property int compactFont: inBar ? barHost.fontSize : 14
+  readonly property bool blended: inBar && mode === "compact" && introDone
+    && budLeft <= 0 && budRight <= 0 && budUp <= 0 && budDown <= 0
+  // The bar centers the height of its figures, not the line of text.
+  FontMetrics { id: barMetrics; font.family: Theme.font; font.pixelSize: island.compactFont }
+  readonly property real figureShift: inBar ? (barMetrics.descent - barMetrics.ascent + barMetrics.tightBoundingRect("0").height) / 2 : 0
+  property real surface: blended ? 0 : 1
+  Behavior on surface { NumberAnimation { duration: Theme.ms(island.blended ? 300 : 110); easing.type: island.blended ? Easing.InCubic : Easing.OutCubic } }
+  property int agentTextW: 96      // CompactView: what an agent's state takes
+
   Binding { target: Theme; property: "themed"; value: island.themed }
   Binding { target: Theme; property: "themeInk"; value: Omarchy.Color.bar.text }
   Binding { target: Theme; property: "themeAccent"; value: Omarchy.Color.accent }
@@ -252,7 +271,7 @@ Item {
   // The gap between the two halves springs open and closed; while it is
   // open the island is drawn as two pills (CompactView's halves) instead of
   // one shape. Only in compact: opening the island always starts whole.
-  property real splitGap: splitIsland && mode === "compact" && introDone ? 8 : 0
+  property real splitGap: splitIsland && mode === "compact" && introDone ? (inBar ? barClockW + 24 : 8) : 0
   Behavior on splitGap {
     enabled: !Theme.reduceMotion
     SpringAnimation { spring: 4; damping: 0.38; epsilon: 0.05 }
@@ -265,7 +284,7 @@ Item {
     if (mode === "compact") viewAgent = ""
     // Default apps re-read at most once a minute, after the opening spring
     // (a process start must not cost it a frame).
-    if (mode === "expanded") appsTouch.restart()
+    if (mode === "expanded") { appsTouch.restart(); barLook.restart() }
     glassModeMotion()
   }
   // The agents the AI page's bar offers: the running ones; with none
@@ -347,10 +366,11 @@ Item {
   // makes room, so it does not count, and the card stays away while it is there.
   property int barCenterCount: 0
   property bool barGap: false
+  property bool barClock: false    // the bar shows a clock too: one too many in the bar's look
   property string activeBar: ""
   readonly property bool onIslandsBar: activeBar === "lobo.islands"
   readonly property bool onStation: activeBar === "yakumy.station"
-  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0) && !(barGap && barCenterCount === 0)
+  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0) && !(barGap && barCenterCount === 0 && !(themed && barClock))
     && cfg("barHintDismissed") !== true
   Process {
     id: barCenterProbe
@@ -358,13 +378,15 @@ Item {
     command: ["sh", "-c",
       "f=\"$HOME/.config/omarchy/shell.json\"; [ -f \"$f\" ] || f=\"${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json\"; " +
       "jq -r '[.bar.layout.center[]? | .id? // .] | (map(select(. != \"io.github.sykesthelord.dynamic-island\")) | length), any(. == \"io.github.sykesthelord.dynamic-island\")' \"$f\" 2>/dev/null || printf '0\\nfalse\\n'; " +
+      "jq '[.bar.layout[]?[]? | .id? // .] | any(. == \"omarchy.clock\")' \"$f\" 2>/dev/null || echo false; " +
       "omarchy plugin list --json 2>/dev/null | jq -r '[.[] | select(.enabled and ((.kinds // []) | index(\"bar\")))][0].id // \"\"' | head -c 256"]
     stdout: StdioCollector {
       onStreamFinished: {
         var lines = text.split("\n")
         island.barCenterCount = parseInt(lines[0]) || 0
         island.barGap = (lines[1] || "").trim() === "true"
-        island.activeBar = (lines[2] || "").trim()
+        island.barClock = (lines[2] || "").trim() === "true"
+        island.activeBar = (lines[3] || "").trim()
       }
     }
   }
@@ -792,7 +814,16 @@ Item {
     running: true
     onTriggered: island.nowMs = Date.now()
   }
-  readonly property string clockText: Qt.locale(localeName).toString(new Date(nowMs), cfg("clockFormat"))
+  readonly property string clockFormat: inBar && barHost.clockFormat !== "" ? barHost.clockFormat : cfg("clockFormat")
+  // Hours and minutes alone, on 12 hours when the clock is: Qt counts to 12
+  // only next to an AM/PM, which is dropped here.
+  readonly property bool twelveHours: /h/.test(clockFormat) && !/H/.test(clockFormat)
+  function shortClock(sep) {
+    var d = new Date(nowMs)
+    return twelveHours ? (d.getHours() % 12 || 12) + sep + ("0" + d.getMinutes()).slice(-2)
+      : Qt.locale(localeName).toString(d, "HH" + sep + "mm")
+  }
+  readonly property string clockText: Qt.locale(localeName).toString(new Date(nowMs), clockFormat)
 
   function duration(ms) {
     var s = Math.max(0, Math.floor(ms / 1000))
@@ -1543,6 +1574,8 @@ esac`]
   readonly property bool expandedNow: mode === "expanded"
   onExpandedNowChanged: if (!expandedNow) tallHold.restart()
   Timer { id: tallHold; interval: 900 }
+  // The bar may have been set up from a terminal since.
+  Timer { id: barLook; interval: 700; onTriggered: barCenterProbe.running = true }
   Timer { id: appsTouch; interval: 700; onTriggered: appsSvc.touch() }
   readonly property int surfaceW: expandedW + 180
   // Not tall on hover: resizing the surface under the pointer made the
@@ -1554,11 +1587,23 @@ esac`]
   // the half under the pointer lights up and hovering opens its agent.
   readonly property int hoveredHalf: halvesOn && hovered ? (hover.point.position.x < stage.width / 2 ? 0 : 1) : -1
   readonly property string hoveredAgent: hoveredHalf >= 0 ? (splitOrder[hoveredHalf] || "") : ""
-  readonly property int hoverGrowW: mode === "compact" && hovered && !halvesOn ? 12 : 0
-  readonly property int hoverGrowH: mode === "compact" && hovered && !halvesOn ? 2 : 0
+  readonly property int hoverGrowW: mode === "compact" && hovered && !halvesOn && !inBar ? 12 : 0
+  readonly property int hoverGrowH: mode === "compact" && hovered && !halvesOn && !inBar ? 2 : 0
 
   readonly property int idleW: cfg("idleClock") ? Math.max(130, Math.ceil(clockMetrics.advanceWidth) + 44) : 130
+  readonly property int barClockW: cfg("idleClock") ? Math.ceil(clockMetrics.advanceWidth) : 24
   readonly property int liveW: {
+    if (inBar) {
+      if (splitIsland) return 296 + barClockW + 24
+      var lead = Math.round(compactH * 0.62), edge = Math.round((compactH - lead) / 2) + 2
+      var side = primary === "agent" ? edge + 4 + agentTextW
+        : primary === "music" ? edge + lead + 8
+        : primary === "timer" || primary === "recording" ? edge + 6 + Math.ceil(compactFont * 0.62 *
+            (primary === "timer" ? timer.display : timer.format(nowMs - recording.startedAt, false)).length)
+        : primary === "shelf" ? edge + 6 + Math.round(compactFont * 4.6)
+        : -4
+      return barClockW + (side + 12) * 2
+    }
     if (splitIsland) return 352
     if (primary === "agent") return 300
     if (primary === "timer") return 236
@@ -1583,8 +1628,9 @@ esac`]
   TextMetrics {
     id: clockMetrics
     font.family: Theme.font
-    font.pixelSize: 14
-    font.weight: Font.DemiBold
+    font.pixelSize: island.compactFont
+    font.weight: island.inBar ? Font.Normal : Font.DemiBold
+    font.features: { "tnum": 1 }
     text: island.clockText
   }
   TextMetrics {
@@ -2069,7 +2115,7 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
             : island.mode === "compact" && island.primary === "music"
           // Open on the music page, the light moves inside the card instead
           // (musicBackdrop below), so the outer glow steps aside.
-          opacity: island.ambientOn && here && island.mode !== "expanded" ? 1 : 0
+          opacity: island.ambientOn && here && island.mode !== "expanded" && !island.inBar ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Theme.ms(900); easing.type: Easing.InOutQuad } }
 
@@ -2130,7 +2176,8 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
         // reach on both sides; coordinates are the stage's own.
         LiquidGlass {
           id: liquid
-          visible: island.glassOn
+          visible: island.glassOn && opacity > 0
+          opacity: island.surface
           readonly property real s: Math.max(0.01, stage.scale)
           x: -padX
           y: -12
@@ -2226,6 +2273,16 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
           color: "transparent"
           border.width: 1
           border.color: Theme.edge
+          opacity: island.surface
+        }
+        // Part of the bar, only the pointer brings out where the island is.
+        Rectangle {
+          anchors.fill: shape
+          radius: shape.radius
+          color: island.compactInk
+          opacity: island.blended && island.hovered ? 0.10 : 0
+          visible: opacity > 0
+          Behavior on opacity { NumberAnimation { duration: Theme.ms(140) } }
         }
         Rectangle {
           id: shape
@@ -2233,8 +2290,8 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
           width: island.targetW
           height: island.targetH
           radius: island.targetR
-          color: island.halvesOn || island.glassOn ? "transparent" : Theme.bg
-          border.width: island.halvesOn || island.glassOn ? 0 : 1
+          color: island.halvesOn || island.glassOn ? "transparent" : Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Theme.bg.a * island.surface)
+          border.width: island.halvesOn || island.glassOn || island.surface < 0.5 ? 0 : 1
           border.color: island.mode === "compact" || island.themed ? Theme.edge : Theme.ink(Theme.light ? 0.14 : 0.10)
           antialiasing: true
 
@@ -2397,8 +2454,8 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
               x: modelData === 0 ? 0 : shape.width - width
               readonly property bool lit: island.hoveredHalf === modelData
               readonly property color agentTint: island.profile(island.splitOrder[modelData] || "").color
-              color: island.glassOn ? "transparent" : Theme.bg
-              border.width: lit ? 1.5 : 1
+              color: island.glassOn || island.inBar ? "transparent" : Theme.bg
+              border.width: island.inBar ? 0 : lit ? 1.5 : 1
               border.color: lit ? Qt.rgba(agentTint.r, agentTint.g, agentTint.b, 0.6) : island.glassOn ? "transparent" : Theme.edge
               Behavior on border.color { ColorAnimation { duration: Theme.ms(160) } }
               topLeftRadius: modelData === 0 ? height / 2 : inner

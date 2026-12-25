@@ -29,6 +29,21 @@ BarWidget {
   implicitWidth: lined ? Math.round(extent + Style.space(8) * 2) : 0
   implicitHeight: lined ? Style.space(20) : 0
 
+  // ---- how the bar writes: the island takes it over with the theme's look.
+  readonly property color ink: bar && bar.barForeground !== undefined ? bar.barForeground : Color.bar.text
+  readonly property int fontSize: Style.font.body
+  // The bar clock's format, kept here when the island takes its place.
+  readonly property string clockFormat: String(setting("clockFormat", ""))
+  property string hostScreen: ""
+  function reportHost() {
+    var name = central ? screenName : ""
+    if (hostScreen && hostScreen !== name && BarRoom.hosts[hostScreen] === root) BarRoom.setHost(hostScreen, null)
+    hostScreen = name
+    if (name) BarRoom.setHost(name, root)
+  }
+  onCentralChanged: reportHost()
+  Component.onCompleted: reportHost()
+
   // ---- where the bar's widgets are, for the island to line up with them.
   property string bandScreen: ""
   function reportBand() {
@@ -48,7 +63,7 @@ BarWidget {
   onHeightChanged: bandSoon.restart()
   onYChanged: bandSoon.restart()
   onBarSizeChanged: bandSoon.restart()
-  onScreenNameChanged: bandSoon.restart()
+  onScreenNameChanged: { bandSoon.restart(); reportHost() }
 
   // ---- Omarchy's calendar, under the island: with this widget on the bar
   // the bar clock is usually gone, so a right click on the island opens the
@@ -72,6 +87,7 @@ BarWidget {
   Component.onDestruction: {
     if (BarRoom.calendar === togglePanel) BarRoom.calendar = null
     if (bandScreen) BarRoom.setBand(bandScreen, null)
+    if (hostScreen && BarRoom.hosts[hostScreen] === root) BarRoom.setHost(hostScreen, null)
   }
 
   Item {

@@ -149,8 +149,7 @@ Page {
         Row {
           id: clockRow
           x: 2
-          readonly property bool twelve: /h/.test(String(island.cfg("clockFormat"))) && !/H/.test(String(island.cfg("clockFormat")))
-          readonly property string text: Qt.locale(island.localeName).toString(new Date(island.nowMs), twelve ? "h.mm" : "HH.mm")
+          readonly property string text: island.shortClock(".")
           Repeater {
             model: clockRow.text.length
             delegate: Roll {

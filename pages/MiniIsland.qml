@@ -321,8 +321,13 @@ Scope {
   readonly property bool musicOn: music.available && music.playing
   readonly property bool timerOn: timer.active
 
-  readonly property bool twelve: /h/.test(String(host.cfg("clockFormat"))) && !/H/.test(String(host.cfg("clockFormat")))
-  readonly property string clock: Qt.locale(host.localeName).toString(new Date(host.nowMs), twelve ? "h:mm" : "HH:mm")
+  // Part of its bar like the island on its own (Island.qml, "part of the bar").
+  readonly property var barHost: mini.scr ? BarRoom.hosts[mini.scr.name] || null : null
+  readonly property bool inBar: host.themed && barHost !== null
+  property real surface: inBar && phase === "on" && !noting && !waitingForDrop && !(ripple > 0 && ripple < 1) ? 0 : 1
+  Behavior on surface { NumberAnimation { duration: Theme.ms(mini.surface > 0.5 ? 300 : 110) } }
+  readonly property string clock: inBar ? Qt.locale(host.localeName).toString(new Date(host.nowMs), barHost.clockFormat || host.clockFormat)
+    : host.shortClock(":")
 
   // A notification: the island's own (mirrored while it shows it), else a copy.
   property var copyNote: null
@@ -469,7 +474,8 @@ Scope {
     LiquidGlass {
       id: glass
       anchors.fill: parent
-      visible: !mini.isMain && (mini.phase !== "off")
+      visible: !mini.isMain && (mini.phase !== "off") && opacity > 0
+      opacity: mini.surface
       rectA: mini.pillW > 0.5 ? Qt.vector4d(win.pillX, win.pillY, mini.pillW, win.shownH) : Qt.vector4d(0, 0, 0, 0)
       radA: Qt.vector4d(win.shownH / 2, win.shownH / 2, win.shownH / 2, win.shownH / 2)
       rectB: draw.streak(win.cx, inFlight, win.inR)
@@ -558,8 +564,11 @@ Scope {
           id: clockText
           x: mini.hasLead ? mini.edge + mini.lead + 10 : 18
           anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: mini.inBar ? mini.host.figureShift : 0
           text: mini.clock
-          strong: true
+          strong: !mini.inBar
+          font.pixelSize: mini.inBar ? mini.barHost.fontSize : 14
+          color: mini.inBar ? mini.barHost.ink : Theme.fg
           tabular: true
           Accessible.name: I18n.t("Saat ") + text
         }
@@ -576,7 +585,8 @@ Scope {
             visible: mini.timerOn
             anchors.verticalCenter: parent.verticalCenter
             text: mini.timer.display
-            strong: true
+            strong: !mini.inBar
+            font.pixelSize: mini.inBar ? mini.barHost.fontSize : 14
             tabular: true
             color: mini.timer.ringing ? Theme.red : Theme.orange
           }

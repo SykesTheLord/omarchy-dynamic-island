@@ -95,4 +95,21 @@ elif [[ $2 == hl.* && ! -e {tmp}/old ]] || [[ $2 == dpms && -e {tmp}/old ]]; the
     assert bar("--undo").returncode == 0 and (conf / "shell.json").read_text() == before
     assert not list(conf.glob("shell.json.bak*"))
 
+    # In the theme's look the island takes over the bar's clock and its format,
+    # wherever it stands; in its own look the clock stays.
+    clock = {"id": "omarchy.clock", "format": "h:mm AP"}
+    placed = {"center": [ISLAND], "centerEnd": [clock, "x.y"], "right": [{"id": "z"}]}
+    shell = json.dumps({"bar": {"id": "yakumy.station", "layout": placed}, "keep": 1})
+    for look in ("dark", "theme"):
+        (conf / "shell.json").write_text(shell)
+        (conf / "dynamic-island.json").write_text(json.dumps({"appearance": look}))
+        assert bar("--beside").returncode == 0
+        now = json.loads((conf / "shell.json").read_text())
+        if look == "dark":
+            assert now == json.loads(shell)
+        else:
+            assert now["keep"] == 1 and now["bar"]["layout"] == {
+                "center": [{"id": ISLAND, "clockFormat": "h:mm AP"}], "centerEnd": ["x.y"], "right": [{"id": "z"}]}
+        assert bar("--undo").returncode == 0 and (conf / "shell.json").read_text() == shell
+
 print("helpers: lid modes, built-in screen, bar room and earbud arguments behave")

@@ -320,6 +320,11 @@ bottom bar, on a monitor without an island (mini islands count), or while the is
 
 `dynamic-island-bar-setup --beside` does all three, with a backup (`--undo` restores it).
 
+With `"appearance": "theme"` the closed island is then part of the bar rather than a pill on it: the
+bar's own background, text color, size and weight, the clock in the middle and activities beside it.
+It turns into a card when it opens. `--beside` also takes the bar's own clock off, as the island shows
+the time in the same format (`clockFormat` on its bar widget); a right click opens the calendar.
+
 #### With Station
 
 [Station](https://github.com/Yakumy/Station) keeps running your monitors, workspaces and bar: the

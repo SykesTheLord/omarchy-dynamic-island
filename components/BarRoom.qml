@@ -24,6 +24,18 @@ QtObject {
     extents = next
   }
 
+  // Monitor name -> the BarGap on its bar, for the bar's text color, size and
+  // clock format: an island following the theme is written like the bar.
+  property var hosts: ({})
+  function setHost(name, host) {
+    if (!name || (hosts[name] || null) === host) return
+    var next = {}
+    for (var k in hosts) next[k] = hosts[k]
+    if (host) next[name] = host
+    else delete next[name]
+    hosts = next
+  }
+
   // Monitor name -> { mid, size }: where BarGap finds the bar's widgets, in px
   // from the top of the screen, and how thick the bar is there. A bar's layer
   // can be taller than the bar (Station's floats 8 px off the edge), so this

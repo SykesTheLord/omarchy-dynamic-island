@@ -26,13 +26,36 @@ Page {
     return I18n.t(look.label)
   }
 
+  // Part of the bar (island.inBar): written like the bar, clock always there.
+  readonly property bool inBar: island.inBar
+  readonly property color dim: Qt.rgba(island.compactInk.r, island.compactInk.g, island.compactInk.b, 0.62)
+  // Right beside the clock: icons end before it, text starts after it.
+  readonly property real leadX: inBar ? Math.round((width - island.barClockW) / 2 - 12 - lead) : edge
+  function trail(w, margin) { return inBar ? Math.floor((width - island.barClockW) / 2 - 12 - w) : margin }
+  Label {
+    anchors.centerIn: parent
+    anchors.verticalCenterOffset: island.figureShift
+    visible: view.inBar && island.cfg("idleClock")
+    text: island.clockText
+    tabular: true
+    font.pixelSize: island.compactFont
+    color: island.compactInk
+    Accessible.name: I18n.t("Saat ") + text
+  }
+  Binding {
+    target: view.island
+    property: "agentTextW"
+    // In steps, so the bar does not shift with every second.
+    value: Math.max(72, Math.ceil(agentText.width / 24) * 24)
+  }
+
   // ---------------------------------------------------------------- idle
   Page {
     anchors.fill: parent
     shown: view.kind === "idle"
     Label {
       anchors.centerIn: parent
-      visible: island.cfg("idleClock")
+      visible: !view.inBar && island.cfg("idleClock")
       text: island.clockText
       strong: true
       tabular: true
@@ -46,7 +69,7 @@ Page {
     anchors.fill: parent
     shown: view.kind === "music"
     Art {
-      x: view.edge
+      x: view.leadX
       anchors.verticalCenter: parent.verticalCenter
       width: view.lead; height: view.lead
       radius: 7
@@ -55,7 +78,7 @@ Page {
     }
     Equalizer {
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 4
+      anchors.rightMargin: view.trail(width, view.edge + 4)
       anchors.verticalCenter: parent.verticalCenter
       playing: island.music.playing
       color: island.music.accent
@@ -100,7 +123,7 @@ Page {
         visible: half.look.icon !== ""
         name: half.look.icon
         size: Math.round(view.lead * 0.8)
-        color: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red : Theme.secondary
+        color: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red : view.inBar ? view.dim : Theme.secondary
       }
     }
     Row {
@@ -130,8 +153,8 @@ Page {
         label: half.waits ? I18n.t("İzin gerekiyor")
           : half.st === "tool" && half.session && half.session.tool ? half.session.tool + "…" : I18n.t(half.look.label)
         running: half.working
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
+        font.pixelSize: view.inBar ? island.compactFont : 13
+        font.weight: view.inBar ? Font.Normal : Font.DemiBold
         baseColor: half.look.tone === "green" ? Theme.green : half.look.tone === "red" ? Theme.red
           : half.look.tone === "dim" ? Theme.secondary : half.prof.color
         glowColor: half.prof.glow
@@ -179,7 +202,7 @@ Page {
 
     Item {
       id: agentLead
-      x: view.edge
+      x: view.leadX
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       AgentSpinner {
@@ -194,15 +217,16 @@ Page {
         visible: view.look.icon !== ""
         name: view.look.icon
         size: Math.round(view.lead * 0.8)
-        color: view.look.tone === "green" ? Theme.green : view.look.tone === "red" ? Theme.red : Theme.secondary
+        color: view.look.tone === "green" ? Theme.green : view.look.tone === "red" ? Theme.red : view.inBar ? view.dim : Theme.secondary
       }
     }
 
     Row {
       id: agentText
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 4
+      anchors.rightMargin: view.trail(width, view.edge + 4)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: island.figureShift
       spacing: 7
       move: Transition { NumberAnimation { properties: "x"; duration: Theme.ms(180); easing.type: Easing.OutCubic } }
 
@@ -221,11 +245,11 @@ Page {
       }
       ShimmerText {
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, 168)
+        width: Math.min(implicitWidth, view.inBar ? 120 : 168)
         label: view.agentVerb()
         running: view.agentWorking
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
+        font.pixelSize: view.inBar ? island.compactFont : 13
+        font.weight: view.inBar ? Font.Normal : Font.DemiBold
         baseColor: view.look.tone === "green" ? Theme.green : view.look.tone === "red" ? Theme.red
           : view.look.tone === "dim" ? Theme.secondary : view.agentProfile.color
         glowColor: view.agentProfile.glow
@@ -233,9 +257,9 @@ Page {
       Label {
         anchors.verticalCenter: parent.verticalCenter
         visible: view.agentWorking && view.session && view.session.turnStartedAt > 0
-        font.pixelSize: 13
+        font.pixelSize: view.inBar ? island.compactFont : 13
         tabular: true
-        color: Theme.tertiary
+        color: view.inBar ? view.dim : Theme.tertiary
         text: view.session ? island.duration(island.nowMs - view.session.turnStartedAt) : ""
       }
     }
@@ -246,7 +270,7 @@ Page {
     anchors.fill: parent
     shown: view.kind === "recording"
     Item {
-      x: view.edge
+      x: view.leadX
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       Rectangle {
@@ -263,11 +287,12 @@ Page {
     }
     Label {
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 6
+      anchors.rightMargin: view.trail(width, view.edge + 6)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: island.figureShift
       text: island.timer.format(island.nowMs - island.recording.startedAt, false)
-      font.pixelSize: 16
-      strong: true
+      font.pixelSize: view.inBar ? island.compactFont : 16
+      strong: !view.inBar
       tabular: true
       color: Theme.red
       Accessible.name: I18n.t("Ekran kaydı ") + text
@@ -280,7 +305,7 @@ Page {
     anchors.fill: parent
     shown: view.kind === "shelf"
     Item {
-      x: view.edge
+      x: view.leadX
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       ProgressRing {
@@ -298,11 +323,12 @@ Page {
     }
     Label {
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 6
+      anchors.rightMargin: view.trail(width, view.edge + 6)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: island.figureShift
       text: I18n.count(island.shelf.count, "item")
-      font.pixelSize: 14
-      strong: true
+      font.pixelSize: view.inBar ? island.compactFont : 14
+      strong: !view.inBar
       color: Theme.blue
       Accessible.name: I18n.t("Raf, ") + text
     }
@@ -313,7 +339,7 @@ Page {
     anchors.fill: parent
     shown: view.kind === "timer"
     Item {
-      x: view.edge
+      x: view.leadX
       width: view.lead; height: view.lead
       anchors.verticalCenter: parent.verticalCenter
       ProgressRing {
@@ -331,11 +357,12 @@ Page {
     }
     Label {
       anchors.right: parent.right
-      anchors.rightMargin: view.edge + 6
+      anchors.rightMargin: view.trail(width, view.edge + 6)
       anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: island.figureShift
       text: island.timer.display
-      font.pixelSize: 16
-      strong: true
+      font.pixelSize: view.inBar ? island.compactFont : 16
+      strong: !view.inBar
       tabular: true
       color: Theme.orange
       Accessible.name: I18n.t("Kalan süre %1").arg(text)

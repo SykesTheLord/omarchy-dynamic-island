@@ -92,6 +92,22 @@ if [[ ${1:-} == "--beside" ]]; then
     omarchy bar move "${center[i]}" --section centerEnd --index 0 >/dev/null
     echo "Moved ${center[i]} next to the island"
   done
+  # With the theme's look the closed island is the bar's clock: a second one
+  # beside it goes, its format is kept. A right click opens its calendar.
+  look=$(jq -r '.appearance? // ""' "$HOME/.config/omarchy/dynamic-island.json" 2>/dev/null || true)
+  if [[ $look == theme && -f $config ]] && jq -e "[.bar.layout[]?[]? | .id? // .] | index(\"omarchy.clock\")" "$config" >/dev/null; then
+    next=$(mktemp "$config.XXXXXX")
+    if jq --arg island "$island" '
+        ([.bar.layout[]?[]? | objects | select(.id == "omarchy.clock") | .format // empty][0] // "dddd HH:mm") as $format
+        | .bar.layout |= map_values(if type == "array" then map(select((.id? // .) != "omarchy.clock")) else . end)
+        | .bar.layout.center |= map(if (.id? // .) == $island
+            then (if type == "object" then . else {id: .} end) + {clockFormat: $format} else . end)' "$config" >"$next"; then
+      mv -f -- "$next" "$config"
+      echo "The island is the bar's clock now"
+    else
+      rm -f -- "$next"
+    fi
+  fi
   echo "Done. Undo with: $(basename "$0") --undo"
   exit 0
 fi

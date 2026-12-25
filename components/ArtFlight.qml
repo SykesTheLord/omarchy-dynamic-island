@@ -34,7 +34,9 @@ Item {
     }
     if (island.primary !== "music") return false
     var s = Math.round(island.compactH * 0.62), inset = (island.compactH - s) / 2
-    from = Qt.rect(parent.width / 2 - island.liveW / 2 + Math.round(inset) + 2, island.topY + inset, s, s)
+    // In the bar it stands right before the clock (CompactView.leadX).
+    var x = island.inBar ? Math.round(-island.barClockW / 2 - 12 - s) : -island.liveW / 2 + Math.round(inset) + 2
+    from = Qt.rect(parent.width / 2 + x, island.topY + inset, s, s)
     fromRadius = 7
     spin = 0
     return true
