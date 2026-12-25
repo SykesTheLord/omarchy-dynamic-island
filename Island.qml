@@ -107,6 +107,7 @@ Item {
     lidControl: true,       // what closing the lid does, on the System page (laptops)
     vpn: true,              // WireGuard tunnels on the System page
     devices: true,          // Devices page: Logitech, SteelSeries, headsets, VIA keyboards
+    barOutline: true,       // a slim line around the closed island in the bar's look
     legionControl: true,    // Legion page (needs the Legion Control Center plugin)
     peekOnConnection: true, // Bluetooth devices, Wi-Fi, Ethernet and VPN coming and going
     autoExpandPermission: true,
@@ -185,6 +186,9 @@ Item {
   readonly property real figureShift: inBar ? (barMetrics.descent - barMetrics.ascent + barMetrics.tightBoundingRect("0").height) / 2 : 0
   property real surface: blended ? 0 : 1
   Behavior on surface { NumberAnimation { duration: Theme.ms(island.blended ? 300 : 110); easing.type: island.blended ? Easing.InCubic : Easing.OutCubic } }
+  // A slim line in the bar's text color shows where it is (`barOutline`).
+  readonly property real outline: inBar && cfg("barOutline") !== false ? (blended && hovered ? 0.6 : 0.32) : 0
+  readonly property color outlineColor: Qt.rgba(compactInk.r, compactInk.g, compactInk.b, outline)
   property int agentTextW: 96      // CompactView: what an agent's state takes
 
   Binding { target: Theme; property: "themed"; value: island.themed }
@@ -401,23 +405,33 @@ Item {
   }
 
   // ---- shortcuts
-  // The Home page's cards. `shortcuts` in the config lists them in order:
+  // The Home page's apps. `shortcuts` in the config lists them in order:
   //   { "action": "browser" }   a built-in (editor, browser, files, terminal,
-  //                             agent, screenshot, record)
+  //                             agent, mail, calendar, documents, images,
+  //                             videos, screenshot, record)
   //   { "app": "org.gnome.Nautilus" }   any installed app, by desktop id
   //   { "label": "…", "command": [...], "icon": "…" }   a command of your own
   // Empty or missing: the defaults below. The picker on the Home page edits it.
-  readonly property var builtinShortcuts: ["browser", "files", "terminal", "editor", "agent", "screenshot", "record"]
+  readonly property var builtinShortcuts: ["browser", "files", "terminal", "editor", "agent",
+    "mail", "calendar", "documents", "images", "videos", "screenshot", "record"]
   readonly property var defaultShortcuts: [{ action: "browser" }, { action: "files" }, { action: "terminal" },
-    { action: "editor" }, { action: "screenshot" }, { action: "record" }]
+    { action: "editor" }, { action: "agent" }, { action: "mail" }, { action: "calendar" }, { action: "documents" },
+    { action: "images" }, { action: "videos" }]
+  // What each is the default for.
+  readonly property var shortcutRoles: ({ agent: I18n.t("Ajan"), editor: I18n.t("Editör"), browser: I18n.t("Tarayıcı"), files: I18n.t("Dosyalar"),
+    terminal: I18n.t("Terminal"), mail: I18n.t("E-posta"), calendar: I18n.t("Takvim"), documents: I18n.t("Belgeler"), images: I18n.t("Görseller"), videos: I18n.t("Videolar") })
   function builtinInfo(action) {
     if (action === "agent") return { label: agentName, image: agentLogo, icon: "sparkles", entry: null }
     if (action === "editor") return { label: editorLabels[apps.editor] || apps.editorName || I18n.t("Editör"), image: apps.editorIcon, icon: "code", entry: apps.editorEntry }
     if (action === "browser") return { label: apps.browserEntry ? apps.browserEntry.name : I18n.t("Tarayıcı"), image: apps.browserIcon, icon: "globe", entry: apps.browserEntry }
-    if (action === "files") return { label: I18n.t("Dosyalar"), image: apps.filesIcon, icon: "folder", entry: apps.filesEntry }
-    if (action === "terminal") return { label: I18n.t("Terminal"), image: apps.terminalIcon, icon: "terminal", entry: apps.terminalEntry }
+    if (action === "files") return { label: apps.filesEntry ? apps.filesEntry.name : I18n.t("Dosyalar"), image: apps.filesIcon, icon: "folder", entry: apps.filesEntry }
+    if (action === "terminal") return { label: apps.terminalEntry ? apps.terminalEntry.name : I18n.t("Terminal"), image: apps.terminalIcon, icon: "terminal", entry: apps.terminalEntry }
     if (action === "screenshot") return { label: I18n.t("Ekran görüntüsü"), image: "", icon: "camera", entry: null, tone: "#0A84FF" }
     if (action === "record") return { label: I18n.t("Ekran kaydı"), image: "", icon: "video", entry: null, tone: "#FF453A" }
+    if (action in apps.handlers) {
+      var e = apps.handler(action)
+      return e ? { label: e.name, image: apps.iconOf(e), icon: "arrow-up-right", entry: e } : null
+    }
     return null
   }
   function shortcutKey(item) {
@@ -431,6 +445,8 @@ Item {
     var out = {}
     for (var k in item) out[k] = item[k]
     out.key = shortcutKey(item)
+    out.role = shortcutRoles[item.action || ""] || ""
+    if (item.action in apps.handlers && !apps.handler(item.action)) return null
     if (item.app) {
       var e = apps.all.length ? (DesktopEntries.byId(String(item.app)) || DesktopEntries.heuristicLookup(String(item.app))) : null
       if (!e && !item.label) return null
@@ -465,7 +481,11 @@ Item {
     var out = []
     for (var i = 0; i < shortcutConfig.length; i++) {
       var r = resolveShortcut(shortcutConfig[i])
-      if (r) out.push(r)
+      if (!r) continue
+      // One app can be the default for several things: one row for all.
+      var twin = r.entry && r.action ? out.find(x => x.action && x.entry && x.entry.id === r.entry.id) : null
+      if (twin) { if (r.role && twin.role !== r.role) twin.role += ", " + r.role }
+      else out.push(r)
     }
     return out
   }
@@ -540,6 +560,7 @@ Item {
       if (!item.entry) { console.warn("dynamic-island: app not installed:", item.app); return }
       launchEntry(item.entry)
     }
+    else if (action in apps.handlers) launchEntry(item.entry)
     else if (action === "agent") agents.newSession()
     else if (action === "editor") apps.openEditor()
     else if (action === "browser") apps.openBrowser()
@@ -947,6 +968,12 @@ Item {
     watching: island.mode === "expanded" && island.page === "devices"
   }
   readonly property alias legion: legionSvc
+  readonly property alias usage: usageSvc
+  UsageService {
+    id: usageSvc
+    script: island.pluginDir + "/bin/dynamic-island-usage"
+    watching: island.mode === "expanded" && island.page === "home"
+  }
   LegionService {
     id: legionSvc
     enabled: island.cfg("legionControl") !== false
@@ -1592,17 +1619,20 @@ esac`]
 
   readonly property int idleW: cfg("idleClock") ? Math.max(130, Math.ceil(clockMetrics.advanceWidth) + 44) : 130
   readonly property int barClockW: cfg("idleClock") ? Math.ceil(clockMetrics.advanceWidth) : 24
+  // In the bar: [icon] clock [state], as wide as that is.
+  readonly property int barPad: 12
+  readonly property int barLeadW: primary === "idle" || splitIsland ? 0 : Math.round(compactH * 0.62) + 10
+  readonly property int barTrailW: splitIsland ? 0
+    : primary === "agent" ? 12 + agentTextW
+    : primary === "music" ? 12 + 27
+    : primary === "timer" || primary === "recording" ? 12 + Math.ceil(compactFont * 0.62 *
+        (primary === "timer" ? timer.display : timer.format(nowMs - recording.startedAt, false)).length)
+    : primary === "shelf" ? 12 + Math.round(compactFont * 4.6)
+    : 0
   readonly property int liveW: {
     if (inBar) {
       if (splitIsland) return 296 + barClockW + 24
-      var lead = Math.round(compactH * 0.62), edge = Math.round((compactH - lead) / 2) + 2
-      var side = primary === "agent" ? edge + 4 + agentTextW
-        : primary === "music" ? edge + lead + 8
-        : primary === "timer" || primary === "recording" ? edge + 6 + Math.ceil(compactFont * 0.62 *
-            (primary === "timer" ? timer.display : timer.format(nowMs - recording.startedAt, false)).length)
-        : primary === "shelf" ? edge + 6 + Math.round(compactFont * 4.6)
-        : -4
-      return barClockW + (side + 12) * 2
+      return barPad * 2 + barLeadW + barClockW + barTrailW
     }
     if (splitIsland) return 352
     if (primary === "agent") return 300
@@ -2275,7 +2305,19 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
           border.color: Theme.edge
           opacity: island.surface
         }
-        // Part of the bar, only the pointer brings out where the island is.
+        // Part of the bar: a slim line around it, and a light under the pointer.
+        Rectangle {
+          anchors.fill: shape
+          z: 1
+          radius: shape.radius
+          color: "transparent"
+          border.width: 1
+          border.color: island.outlineColor
+          // Only once it has shrunk back into the bar.
+          opacity: (1 - island.surface) * Math.max(0, Math.min(1, 1 - (shape.height - island.compactH) / 12))
+          visible: island.outline > 0 && opacity > 0
+          Behavior on border.color { ColorAnimation { duration: Theme.ms(140) } }
+        }
         Rectangle {
           anchors.fill: shape
           radius: shape.radius

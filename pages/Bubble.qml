@@ -128,8 +128,8 @@ Item {
     // With Liquid Glass the island's glass surface draws this body (so it
     // can merge with the island); the bubble only holds its content.
     color: island.glassOn || island.inBar ? "transparent" : Theme.bg
-    border.width: island.glassOn || island.inBar ? 0 : 1
-    border.color: Theme.edge
+    border.width: island.inBar ? (island.outline > 0 ? 1 : 0) : island.glassOn ? 0 : 1
+    border.color: island.inBar ? island.outlineColor : Theme.edge
     scale: (mouse.pressed ? 0.88 : bubble.hovered ? 1.08 : 1) * bubble.pop
     Behavior on scale {
       enabled: !Theme.reduceMotion

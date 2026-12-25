@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""CPU, GPU, memory and network use, a line of JSON every two seconds.
+
+    dynamic-island-usage [--samples N]
+
+    {"cpu": 12, "gpu": {"name": "NVIDIA", "use": 40}, "ram": {"use": 38,
+     "used": 12884901888, "total": 33285996544}, "net": {"down": 1200, "up": 90}}
+
+Runs only while the island's Home page is open. A GPU that sleeps to save power
+is left asleep: it is not asked anything, and counts as idle. With several, the
+busiest is shown. Network counts real interfaces, so a VPN is not counted twice.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.environ.get("USAGE_ROOT", "")      # tests
+EVERY = float(os.environ.get("USAGE_EVERY", 2))
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def number(path):
+    try:
+        return int(read(path))
+    except ValueError:
+        return None
+
+
+def cpu():
+    """(busy, total) ticks since boot."""
+    t = [int(x) for x in read(ROOT + "/proc/stat").split("\n")[0].split()[1:9]]
+    return sum(t) - t[3] - t[4], sum(t)
+
+
+def ram():
+    m = {k: int(v.split()[0]) * 1024 for k, v in
+         (line.split(":") for line in read(ROOT + "/proc/meminfo").split("\n") if ":" in line)}
+    used = m["MemTotal"] - m["MemAvailable"]
+    return {"use": round(100 * used / m["MemTotal"]), "used": used, "total": m["MemTotal"]}
+
+
+def net():
+    down = up = 0
+    for dev in glob.glob(ROOT + "/sys/class/net/*/device"):
+        s = os.path.join(os.path.dirname(dev), "statistics")
+        down += number(s + "/rx_bytes") or 0
+        up += number(s + "/tx_bytes") or 0
+    return down, up
+
+
+def nvidia(slot):
+    try:
+        r = subprocess.run(["nvidia-smi", "-i", slot, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=3)
+        return int(r.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return None
+
+
+def gpus():
+    """Each GPU: name, and its use in percent or its idle time in ms per engine."""
+    out = []
+    for card in sorted(glob.glob(ROOT + "/sys/class/drm/card[0-9]*")):
+        dev = card + "/device"
+        vendor = read(dev + "/vendor")
+        if "-" in os.path.basename(card) or not vendor:
+            continue
+        name = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel"}.get(vendor, "GPU")
+        gpu = {"id": card, "name": name, "use": None, "idle": {}}
+        if read(dev + "/power/runtime_status") in ("suspended", "suspending"):
+            gpu["use"] = 0
+        elif name == "NVIDIA":
+            gpu["use"] = nvidia(os.path.basename(os.path.realpath(dev)))
+        elif name == "Intel":
+            for f in glob.glob(card + "/gt/gt*/rc6_residency_ms") + glob.glob(dev + "/tile*/gt*/gtidle/idle_residency_ms"):
+                gpu["idle"][f] = number(f)
+        else:
+            gpu["use"] = number(dev + "/gpu_busy_percent")
+        out.append(gpu)
+    return out
+
+
+def busiest(now, before, seconds):
+    was = {g["id"]: g for g in before}
+    best = None
+    for g in now:
+        use = g["use"]
+        if use is None and g["idle"]:
+            old = was.get(g["id"], {}).get("idle", {})
+            shares = [100 - (ms - old[f]) / (seconds * 10) for f, ms in g["idle"].items()
+                      if ms is not None and old.get(f) is not None]
+            use = max(shares) if shares else None
+        if use is not None and (best is None or use > best["use"]):
+            best = {"name": g["name"], "use": use}
+    if best:
+        best["use"] = percent(best["use"])
+    return best
+
+
+def percent(x):
+    return max(0, min(100, round(x)))
+
+
+def main():
+    left = int(sys.argv[2]) if sys.argv[1:2] == ["--samples"] else -1
+    last, wait = None, min(EVERY, 0.4)      # the first line comes soon
+    while left:
+        now = (time.monotonic(), cpu(), net(), gpus())
+        if last:
+            secs = max(0.001, now[0] - last[0])
+            busy, total = now[1][0] - last[1][0], now[1][1] - last[1][1]
+            print(json.dumps({
+                "cpu": percent(100 * busy / total) if total > 0 else 0,
+                "gpu": busiest(now[3], last[3], secs),
+                "ram": ram(),
+                "net": {k: max(0, round((now[2][i] - last[2][i]) / secs)) for i, k in enumerate(("down", "up"))},
+            }), flush=True)
+            left -= 1
+            wait = EVERY
+        last = now
+        if left:
+            time.sleep(wait)
+
+
+try:
+    main()
+except (KeyboardInterrupt, BrokenPipeError):
+    os._exit(0)

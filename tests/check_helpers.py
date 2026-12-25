@@ -3,6 +3,7 @@ pkexec, hyprctl and omarchy: nothing on the machine is touched."""
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -112,4 +113,35 @@ elif [[ $2 == hl.* && ! -e {tmp}/old ]] || [[ $2 == dpms && -e {tmp}/old ]]; the
                 "center": [{"id": ISLAND, "clockFormat": "h:mm AP"}], "centerEnd": ["x.y"], "right": [{"id": "z"}]}
         assert bar("--undo").returncode == 0 and (conf / "shell.json").read_text() == shell
 
-print("helpers: lid modes, built-in screen, bar room and earbud arguments behave")
+# Usage: a sleeping GPU is never asked, the busiest awake one is shown, and a VPN
+# (no device behind it) is not counted on top of the card it runs over.
+with tempfile.TemporaryDirectory() as tmp:
+    fake = Path(tmp)
+
+    def put(path, text):
+        (fake / path).parent.mkdir(parents=True, exist_ok=True)
+        (fake / path).write_text(text)
+
+    put("proc/stat", "cpu  100 0 100 800 0 0 0 0 0 0\n")
+    put("proc/meminfo", "MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 250 kB\n")
+    for card, vendor, power in (("card0", "0x1002", "active"), ("card1", "0x10de", "suspended")):
+        put(f"sys/class/drm/{card}/device/vendor", vendor)
+        put(f"sys/class/drm/{card}/device/power/runtime_status", power)
+    put("sys/class/drm/card0/device/gpu_busy_percent", "42\n")
+    put("bin/nvidia-smi", f"#!/bin/sh\ntouch {tmp}/woken\necho 99\n")
+    (fake / "bin/nvidia-smi").chmod(0o755)
+    env = {**os.environ, "USAGE_ROOT": tmp, "USAGE_EVERY": "0.05", "PATH": f"{tmp}/bin:{os.environ['PATH']}"}
+
+    def usage():
+        r = subprocess.run([sys.executable, "-B", root / "bin/dynamic-island-usage", "--samples", "1"],
+                           env=env, capture_output=True, text=True, timeout=20)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+
+    assert usage() == {"cpu": 0, "gpu": {"name": "AMD", "use": 42}, "net": {"down": 0, "up": 0},
+                       "ram": {"use": 75, "used": 750 * 1024, "total": 1000 * 1024}}
+    assert not (fake / "woken").exists()
+    put("sys/class/drm/card1/device/power/runtime_status", "active")
+    assert usage()["gpu"] == {"name": "NVIDIA", "use": 99}
+
+print("helpers: lid modes, built-in screen, bar room, usage and earbud arguments behave")

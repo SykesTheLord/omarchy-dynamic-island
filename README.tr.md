@@ -114,9 +114,8 @@ Liquid Glass görüntüleri isteğe bağlı [HyprGlass](README.md#real-liquid-gl
 - **Station**: adanın yeri Station'ın bar'ında açılır, Station değiştirilmez (`dynamic-island-bar-setup --beside`).
 - **Galaxy Buds**: pil, gürültü denetimi, ortam sesi ve kulaklık bulma; GalaxyBudsClient 6.0.0 veya yenisi önerilir (`galaxyBuds`).
 - **Çubukta yer açma**: isteğe bağlı çubuk bileşeni, ada büyüdükçe yanındakileri kaydırır (kurulum: İngilizce README).
-- **Ana sayfa**: saat, tarih ve pil; kurulu her ajan için bir kullanım kartı (logosu ve Claude
-  Code'daki gibi iki halka: 5 saat ve haftalık; çalışanlar önce; tıklayınca o ajan açılır) ve *varsayılan* ajan, editör, tarayıcı, dosya yöneticisi ve terminaliniz için kendi
-  uygulama ikonlarıyla ızgara şeklinde kısayollar.
+- **Ana sayfa**: saat, tarih ve pil; CPU, GPU, bellek ve ağ kullanımı; varsayılan uygulamalarınızın
+  kaydırılabilir listesi (**Düzenle** ile değişir).
 - **Müzik**: tüm MPRIS oynatıcılar; kapak, sürüklenebilir ilerleme çubuğu, kontroller. Dalga formu kapak renginde.
   Müzik etkinliği yalnızca çalarken görünür; duraklatılınca ya da kapatılınca hemen kaybolur.
 - **Yenile**: Ana sayfadaki yuvarlak ok tüm Omarchy kabuğunu yeniden başlatır (bar ve ada yeniden

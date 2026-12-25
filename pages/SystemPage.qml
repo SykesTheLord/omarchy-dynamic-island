@@ -252,7 +252,7 @@ Page {
       }
 
       ListView {
-        id: list
+        id: sharesList
         width: parent.width
         height: Math.min(contentHeight, 232)
         visible: page.shares.on && page.shares.count > 0
@@ -267,11 +267,11 @@ Page {
           })
           return rows
         }
-        ListWheel { list: list }
+        ListWheel { list: sharesList }
         delegate: Item {
           id: row
           required property var modelData
-          width: list.width
+          width: sharesList.width
           height: modelData.head ? 28 : 38
           activeFocusOnTab: !modelData.head
           function go() { if (!modelData.head) { page.shares.open(modelData.url); page.island.collapse() } }

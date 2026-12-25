@@ -25,7 +25,7 @@ jobs:
       - name: Mice, keyboards, headsets and VPN behave
         run: python tests/check_devices.py
       - name: Helper scripts compile
-        run: python -m py_compile bin/dynamic-island-keys bin/dynamic-island-nothing bin/dynamic-island-vpn bin/dynamic-island-devices bin/dynamic-island-hook bin/dynamic-island-agent-setup bin/dynamic-island-transcript bin/dynamic-island-scan
+        run: python -m py_compile bin/dynamic-island-keys bin/dynamic-island-nothing bin/dynamic-island-usage bin/dynamic-island-vpn bin/dynamic-island-devices bin/dynamic-island-hook bin/dynamic-island-agent-setup bin/dynamic-island-transcript bin/dynamic-island-scan
       - name: Compiled shader is present
         run: test -s shaders/liquid.frag.qsb
       - name: Shell scripts parse

@@ -1,10 +1,10 @@
 import QtQuick
 import "../components"
 
-// Picks the Home page's shortcut cards: the built-ins (browser, files,
-// terminal…) and every installed app, with a search field. A row toggles its
-// card in the deck; new cards go to the end of the hand. "Sıfırla" puts the
-// default hand back.
+// Picks the apps in the Home page's list: the built-ins (browser, files,
+// terminal…) and every installed app, with a search field. A row adds or
+// removes its app; new ones go to the end. "Sıfırla" puts the
+// default apps back.
 Rectangle {
   id: picker
 
@@ -13,7 +13,7 @@ Rectangle {
   signal closeRequested()
 
   radius: 22
-  // Opaque: the cards behind would show through a translucent sheet.
+  // Opaque: the page behind would show through a translucent sheet.
   color: Qt.tint(Theme.bg, Theme.fill)
   border.width: 1
   border.color: Theme.edge

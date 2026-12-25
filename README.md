@@ -154,10 +154,10 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   shares). `"lidControl": false` and `"networkShares": false` turn them off.
 - **Makes room**: with the optional [bar widget](#keep-your-bars-widgets-beside-the-island), the
   bar's widgets slide aside as the island grows.
-- **Home**: time, date and battery; a usage card per installed agent (its mark and two rings,
-  5-hour and weekly, like Claude Code's; running agents first; click one to open it); and a
-  grid of shortcuts to your *default* agent, editor, browser, file manager and terminal (with their
-  own app icons).
+- **Home**: time, date and battery; how busy the CPU, GPU, memory and network are; and a list of
+  your *default* apps to open (browser, files, terminal, editor, agent, mail, calendar, documents,
+  images, videos), with their own icons. The wheel scrolls it, **Edit** adds, removes and resets.
+  Usage is read only while the page is open, and a sleeping GPU is left asleep.
 - **Music**: any MPRIS player; artwork, a draggable scrubber, transport. The waveform takes the artwork's color.
   The music activity shows only while something plays and leaves the moment it is paused or closed.
 - **Refresh**: the round arrow on Home restarts the whole Omarchy shell (bar and island reload);
@@ -322,6 +322,7 @@ bottom bar, on a monitor without an island (mini islands count), or while the is
 
 With `"appearance": "theme"` the closed island is then part of the bar rather than a pill on it: the
 bar's own background, text color, size and weight, the clock in the middle and activities beside it.
+A slim line shows where it is (`"barOutline": false` leaves it out).
 It turns into a card when it opens. `--beside` also takes the bar's own clock off, as the island shows
 the time in the same format (`clockFormat` on its bar widget); a right click opens the calendar.
 
@@ -391,11 +392,12 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `galaxyBuds` | `true` | Buds page while Galaxy Buds are connected; needs GalaxyBudsClient |
 | `nothingBuds` / `nothingChannel` | `true` / `15` | Buds page while Nothing or CMF earbuds are connected, and their RFCOMM channel |
 | `homeAssistant` | `true` | Home Assistant page; needs the hass plugin, set up |
+| `barOutline` | `true` | A slim line around the closed island when it follows the theme on the bar |
 | `devices` | `true` | Devices page: Logitech, SteelSeries, headsets, VIA keyboards |
 | `legionControl` | `true` | Legion page; needs the Legion Control Center plugin |
 | `vpn` / `networkShares` / `lidControl` | `true` | The parts of the System page |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
-| `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `screenshot`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
+| `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `mail`, `calendar`, `documents`, `images`, `videos`, `screenshot`, `record`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
 
 ## Liquid Glass
 

@@ -491,6 +491,18 @@ Scope {
       light: Qt.point(-0.55, -0.83)
     }
 
+    // In the bar's look: the same slim line as the island's.
+    Rectangle {
+      x: win.pillX; y: win.pillY
+      width: mini.pillW; height: win.shownH
+      radius: height / 2
+      color: "transparent"
+      border.width: 1
+      border.color: mini.inBar ? Qt.rgba(mini.barHost.ink.r, mini.barHost.ink.g, mini.barHost.ink.b, 0.32) : "transparent"
+      opacity: 1 - mini.surface
+      visible: opacity > 0 && mini.host.outline > 0 && !mini.isMain
+    }
+
     // The ripple of the landing.
     Rectangle {
       visible: mini.ripple > 0 && mini.ripple < 1

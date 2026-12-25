@@ -24,9 +24,11 @@ New features on the redesigned pages. The plugin ID is now `io.github.sykesthelo
 - **Private files**: the agent socket needs a verified private runtime directory, and the shelf's
   list and clips are readable only by you.
 - With six tabs or more the tab bar shows icons only.
+- **Home** shows CPU, GPU, memory and network use, and a scrolling list of the default apps (now also
+  mail, calendar, documents, images and videos) in place of the cards.
 - **Part of the bar**: following the theme, with its widget on the bar, the closed island has no pill
   of its own. It is written in the bar's text color, size and weight on any bar background, keeps the
-  clock in the middle with activities beside it, and becomes a card as it opens. `--beside` then lets
+  clock and shows activities beside it, has a slim outline (`barOutline`), and becomes a card as it opens. `--beside` then lets
   it take over the bar's clock, format included. Mini islands do the same.
 - Hours follow a 12-hour `clockFormat` on the Home page and the mini islands.
 - **Station**: the island no longer offers to replace it with the Islands bar; the card makes room

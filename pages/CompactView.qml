@@ -29,11 +29,13 @@ Page {
   // Part of the bar (island.inBar): written like the bar, clock always there.
   readonly property bool inBar: island.inBar
   readonly property color dim: Qt.rgba(island.compactInk.r, island.compactInk.g, island.compactInk.b, 0.62)
-  // Right beside the clock: icons end before it, text starts after it.
-  readonly property real leadX: inBar ? Math.round((width - island.barClockW) / 2 - 12 - lead) : edge
-  function trail(w, margin) { return inBar ? Math.floor((width - island.barClockW) / 2 - 12 - w) : margin }
+  // [icon] clock [state], together in the middle of the island.
+  readonly property real barX: Math.round((width - island.barLeadW - island.barClockW - island.barTrailW) / 2)
+  readonly property real leadX: inBar ? barX : edge
+  function trail(w, margin) { return inBar ? Math.floor(width - barX - island.barLeadW - island.barClockW - 12 - w) : margin }
   Label {
-    anchors.centerIn: parent
+    x: view.barX + island.barLeadW
+    anchors.verticalCenter: parent.verticalCenter
     anchors.verticalCenterOffset: island.figureShift
     visible: view.inBar && island.cfg("idleClock")
     text: island.clockText

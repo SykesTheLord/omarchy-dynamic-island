@@ -4,6 +4,12 @@
 .pragma library
 
 var en = {
+  "Ağ": "Network",
+  "E-posta": "Mail",
+  "Takvim": "Calendar",
+  "Belgeler": "Documents",
+  "Görseller": "Images",
+  "Videolar": "Videos",
   "%1 bağlı": "%1 connected",
   "%1 dk": "%1 min",
   "Akım": "Flow",
@@ -384,6 +390,12 @@ var en = {
 }
 
 var es = {
+  "Ağ": "Red",
+  "E-posta": "Correo",
+  "Takvim": "Calendario",
+  "Belgeler": "Documentos",
+  "Görseller": "Imágenes",
+  "Videolar": "Vídeos",
   "%1 bağlı": "%1 conectados",
   "%1 dk": "%1 min",
   "Akım": "Flujo",
@@ -764,6 +776,12 @@ var es = {
 }
 
 var ru = {
+  "Ağ": "Сеть",
+  "E-posta": "Почта",
+  "Takvim": "Календарь",
+  "Belgeler": "Документы",
+  "Görseller": "Изображения",
+  "Videolar": "Видео",
   "%1 bağlı": "Подключено: %1",
   "%1 dk": "%1 мин",
   "Akım": "Мощность",

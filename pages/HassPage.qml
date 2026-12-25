@@ -140,7 +140,7 @@ Page {
 
     // ---- entities
     ListView {
-      id: list
+      id: roomsList
       width: parent.width
       height: Math.min(contentHeight, 400)
       visible: !page.empty
@@ -151,7 +151,7 @@ Page {
       // Rows change height as they open: none is estimated.
       cacheBuffer: 4000
       model: page.service ? page.service.rows : null
-      ListWheel { list: list }
+      ListWheel { list: roomsList }
 
       delegate: Rectangle {
         id: row
@@ -182,7 +182,7 @@ Page {
         }
         function flip() { page.open = expanded ? "" : entityId }
 
-        width: list.width
+        width: roomsList.width
         height: 52 + (more.active ? more.height + 16 : 0)
         radius: 18
         color: rowMouse.containsMouse && row.available ? Theme.fillHover : Theme.fill

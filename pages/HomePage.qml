@@ -4,9 +4,9 @@ import "../components"
 
 // Home: a big clock whose digits roll as the minutes turn, the battery in a
 // racing face with a segmented capsule, the language flag waving and the
-// theme palette, the date in letter-spaced capitals, and the launch
-// shortcuts as a hand of playing cards (ShortcutDeck) with a picker to
-// choose them (ShortcutPicker). Agent usage lives on the agent page.
+// theme palette, the date in letter-spaced capitals, how busy
+// the machine is (UsageStrip), and the default apps in a list (AppList) with a
+// picker to choose them (ShortcutPicker). Agent usage lives on the agent page.
 Page {
   id: page
 
@@ -566,15 +566,10 @@ GlassSheen {}
       }
     }
 
-    // ---- shortcuts: a hand of cards (pages/ShortcutDeck.qml); wheel or
-    // drag turns it, Edit opens the picker.
-    ShortcutDeck {
-      id: deck
-      width: parent.width
-      height: implicitHeight
-      island: page.island
-      shown: page.shown
-    }
+    UsageStrip { width: parent.width; island: page.island }
+
+    // ---- the default apps; the wheel scrolls them.
+    AppList { width: parent.width; height: implicitHeight; island: page.island }
   }
 
   // The click-away overlays sit above the theme / language buttons. A click that

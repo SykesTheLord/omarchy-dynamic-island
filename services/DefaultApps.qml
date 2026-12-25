@@ -12,6 +12,14 @@ Item {
   property string filesId: ""
   property string terminalId: ""
   property string editor: ""
+  // The default for a kind of file or link: action -> desktop id.
+  property var handlerIds: ({})
+  readonly property var handlers: ({ mail: "x-scheme-handler/mailto", calendar: "text/calendar", documents: "application/pdf", images: "image/png", videos: "video/mp4" })
+  // Nothing for a browser: it already has its own place.
+  function handler(action) {
+    var e = entry(handlerIds[action] || "", all)
+    return e && (e.categories || []).indexOf("WebBrowser") === -1 ? e : null
+  }
 
   // Desktop entries load asynchronously; depending on the list makes every
   // lookup below re-run once it fills.
@@ -71,10 +79,11 @@ Item {
       "echo \"browser=$(xdg-settings get default-web-browser 2>/dev/null)\";" +
       "echo \"files=$(xdg-mime query default inode/directory 2>/dev/null)\";" +
       "t=$(xdg-terminal-exec --print-id 2>/dev/null); echo \"terminal=${t%%:*}\";" +
-      "e=; f=\"${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/defaults/editor\"; [ -f \"$f\" ] && read -r e < \"$f\"; echo \"editor=${e:-nvim}\""]
+      "e=; f=\"${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/defaults/editor\"; [ -f \"$f\" ] && read -r e < \"$f\"; echo \"editor=${e:-nvim}\";" +
+      Object.keys(handlers).map(k => "echo \"" + k + "=$(xdg-mime query default " + handlers[k] + " 2>/dev/null)\"").join(";")]
     stdout: StdioCollector {
       onStreamFinished: {
-        var lines = text.split("\n")
+        var lines = text.split("\n"), found = {}
         for (var i = 0; i < lines.length; i++) {
           var eq = lines[i].indexOf("=")
           if (eq < 0) continue
@@ -83,7 +92,9 @@ Item {
           else if (k === "files") apps.filesId = v
           else if (k === "terminal") apps.terminalId = v
           else if (k === "editor") apps.editor = v.replace(/^.*\//, "")
+          else if (k in apps.handlers) found[k] = v
         }
+        apps.handlerIds = found
       }
     }
   }
