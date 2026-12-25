@@ -101,9 +101,9 @@ Item {
   readonly property string socketPath: runtimeDir ? runtimeDir + "/agents.sock" : ""
   readonly property string home: Quickshell.env("HOME") || ""
   property string defaultAgent: ""   // Omarchy's default agent id
-  // Usage records written by Omarchy's agents panel (claude.json, codex.json…).
-  // The agent whose usage is shown (the AI page's agent). Omarchy's agents
-  // panel writes usage records for Claude and Codex; Antigravity's comes
+  // The agent whose usage is shown (the AI page's agent). Claude's and
+  // Codex's come from Omarchy's usage records (AgentUsageService keeps them
+  // fresh, and the usage view shows them all); Antigravity's comes
   // from `agy -p /usage` (see below).
   property string usageAgent: ""
   readonly property string usageFor: usageAgent || defaultAgent || "claude"
@@ -1113,15 +1113,10 @@ Item {
     }
   }
 
-  function openUsage() {
-    if (usageFor === "antigravity") { agyUsageRefresh(); return }
-    Quickshell.execDetached(["omarchy-shell", "-q", "omarchy.agents", "open"])
-  }
-
   // ---------------------------------------------------------------- usage
 
-  // Omarchy's agents panel keeps a usage record per agent it knows
-  // (claude.json, codex.json); each is watched.
+  // Omarchy keeps a usage record per agent it knows (claude.json,
+  // codex.json); each is watched.
   Instantiator {
     model: ["claude", "codex"]
     delegate: FileView {

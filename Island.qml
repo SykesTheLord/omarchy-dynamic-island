@@ -106,6 +106,9 @@ Item {
     networkShares: true,    // network shares on the System page (needs omarchy-share-discovery)
     lidControl: true,       // what closing the lid does, on the System page (laptops)
     vpn: true,              // WireGuard tunnels on the System page
+    vpnLocation: true,      // …with your public address and where it is (asks ipinfo.io while the page is open)
+    vpnNotify: true,        // a desktop notification when a VPN comes or goes (false: a banner)
+    agentUsage: true,       // keep Omarchy's agent usage records fresh
     devices: true,          // Devices page: Logitech, SteelSeries, headsets, VIA keyboards
     barOutline: true,       // a slim line around the closed island in the bar's look
     legionControl: true,    // Legion page (needs the Legion Control Center plugin)
@@ -820,6 +823,11 @@ Item {
       // A wired profile's name ("Wired connection 1") says nothing.
       var title = kind === "ethernet" ? "Ethernet" : kind === "vpn" ? "VPN" : name || (kind === "wifi" ? "Wi-Fi" : "Bluetooth")
       if (kind === "vpn") vpnSvc.refresh()
+      if (kind === "vpn" && island.cfg("vpnNotify") !== false) {
+        Quickshell.execDetached(["omarchy-notification-send", "-u", "normal", connected ? I18n.t("VPN bağlandı") : I18n.t("VPN bağlantısı kesildi"),
+          I18n.t("Tünel: %1").arg(name), "--exec", "omarchy-shell", "-q", "dynamicisland", "open", "system"])
+        return
+      }
       if (kind === "vpn") status = name + " · " + status
       island.peek(icon, title, status + (battery >= 0 ? " · " + battery + "%" : ""), tint, 2600,
         connected && kind === "headphones" && ((/buds/i.test(name) && budsService.installed) || nothingBuds.linked) ? "buds" : kind === "vpn" ? "system" : "")
@@ -958,6 +966,7 @@ Item {
     id: vpnSvc
     enabled: island.cfg("vpn") !== false
     script: island.pluginDir + "/bin/dynamic-island-vpn"
+    lookup: island.cfg("vpnLocation") !== false
     watching: island.systemShown
   }
   readonly property alias devices: devicesSvc
@@ -966,6 +975,12 @@ Item {
     enabled: island.cfg("devices") !== false
     pluginDir: island.pluginDir
     watching: island.mode === "expanded" && island.page === "devices"
+  }
+  readonly property alias agentUsage: agentUsageSvc
+  AgentUsageService {
+    id: agentUsageSvc
+    enabled2: island.cfg("agentUsage") !== false
+    folder: agents.usageDir
   }
   readonly property alias legion: legionSvc
   readonly property alias usage: usageSvc
@@ -1818,6 +1833,10 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
       if (!t) return name === "off" ? "off" : "unknown-tunnel"
       return vpnSvc.setActive(t.id, !t.active) ? "ok" : vpnSvc.error || "busy"
     }
+    // The public address and place as last looked up (the System page does), as JSON.
+    function vpnInfo(): string { return JSON.stringify({ tunnels: vpnSvc.active.map(t => t.name), where: vpnSvc.where, ping: vpnSvc.ping }) }
+    // The AI page's usage view, on an agent (claude, codex, copilot…) or the busiest.
+    function agentUsage(agent: string): string { island.openPage("agent", "key"); agentPage.openUsage(agent); return "ok" }
     // quiet | balanced | performance | extreme | custom; empty: the mode as last read.
     function legion(mode: string): string {
       if (!legionSvc.available) return "not-installed"

@@ -14,6 +14,22 @@ Page {
 
   implicitHeight: col.implicitHeight + 12
 
+  // "DK" → its flag, drawn from two regional letters.
+  function flag(country) {
+    return country.length === 2 ? String.fromCodePoint(0x1F1E6 + country.charCodeAt(0) - 65, 0x1F1E6 + country.charCodeAt(1) - 65) + "  " : ""
+  }
+  function placeText() {
+    var w = vpn.where
+    if (!w) return vpn.whereFailed && !vpn.locating ? I18n.t("Konum alınamadı") : I18n.t("Konum aranıyor…")
+    return flag(w.country) + ([w.city, w.country].filter(x => x).join(", ") || w.ip)
+  }
+  // What the tunnels do for the traffic to the internet.
+  function routeText() {
+    if (!vpn.active.length) return I18n.t("Doğrudan bağlantı, tünel yok")
+    var t = vpn.active.find(x => x.route)
+    return !t ? I18n.t("İnternet trafiği tünelden geçmiyor") : I18n.t("Tüm trafik: %1").arg(t.name) + (t.endpoint ? "  ·  " + t.endpoint : "")
+  }
+
   function lidLabel(m) {
     return m === "suspend" ? I18n.t("Uyku") : m === "lock" ? I18n.t("Kilitle")
       : m === "ignore" ? I18n.t("Hiçbir şey") : I18n.t("Ekranı kapat")
@@ -101,6 +117,75 @@ Page {
         title: "VPN"
         detail: page.vpn.active.length ? I18n.t("Bağlı: %1").arg(page.vpn.active.map(t => t.name).join(", ")) : I18n.t("Bağlı değil")
         detailColor: page.vpn.active.length ? Theme.green : Theme.secondary
+        IslandButton {
+          size: 34
+          icon: "folder"
+          accessibleName: I18n.t("Profil klasörünü aç")
+          visible: page.vpn.folder !== ""
+          onClicked: { page.vpn.openFolder(); page.island.collapse() }
+        }
+      }
+      // Where the internet sees this computer; a click copies the address.
+      Rectangle {
+        id: place
+        visible: page.vpn.lookup
+        width: parent.width
+        height: 70
+        radius: 16
+        color: placeMouse.pressed ? Theme.fillPressed : placeMouse.containsMouse ? Theme.fillHover : Theme.fill
+        Behavior on color { ColorAnimation { duration: Theme.ms(140) } }
+        Timer { id: copied; interval: 1400 }
+        MouseArea {
+          id: placeMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          enabled: !!page.vpn.where || page.vpn.whereFailed
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (page.vpn.where) { page.vpn.copyAddress(); copied.restart() } else page.vpn.locate()
+        }
+        Column {
+          anchors.left: parent.left
+          anchors.leftMargin: 14
+          anchors.right: delay.left
+          anchors.rightMargin: 10
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 1
+          Label { width: parent.width; text: page.placeText(); font.pixelSize: 14; strong: true }
+          Label {
+            width: parent.width
+            text: copied.running ? I18n.t("Kopyalandı") : page.vpn.where ? page.vpn.where.ip + (page.vpn.where.org ? "  ·  " + page.vpn.where.org : "") : "–"
+            font.pixelSize: 12
+            tabular: true
+            color: copied.running ? Theme.green : Theme.secondary
+          }
+          Label {
+            width: parent.width
+            text: page.routeText()
+            font.pixelSize: 11
+            color: page.vpn.active.length && !page.vpn.active.some(t => t.route) ? Theme.orange : Theme.tertiary
+          }
+        }
+        Column {
+          id: delay
+          readonly property var p: page.vpn.ping
+          visible: page.vpn.active.length > 0
+          width: visible ? 76 : 0
+          anchors.right: parent.right
+          anchors.rightMargin: 14
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: 1
+          Label { width: parent.width; horizontalAlignment: Text.AlignRight; text: delay.p && delay.p.ms >= 0 ? delay.p.ms + " ms" : "–"; font.pixelSize: 14; strong: true; tabular: true }
+          Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignRight
+            text: delay.p ? I18n.t("%1% kayıp").arg(delay.p.loss) : I18n.t("Gecikme")
+            font.pixelSize: 11
+            tabular: true
+            color: delay.p && delay.p.loss > 0 ? Theme.orange : Theme.tertiary
+          }
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: page.placeText() + (page.vpn.where ? " " + page.vpn.where.ip : "")
       }
       ListView {
         id: tunnels

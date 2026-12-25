@@ -40,6 +40,11 @@ New features on the redesigned pages. The plugin ID is now `io.github.sykesthelo
 - **Devices** page: batteries and settings of Logitech and SteelSeries mice, keyboards and headsets,
   and key remapping on VIA and Vial keyboards. **Legion** page through the Legion Control Center
   plugin. **WireGuard** tunnels on the System page. IPC `devices`, `legion` and `vpn`.
+- **All usage** on the AI page: limits, balances and spend, the last seven days, models and accounts of
+  every agent Omarchy knows, with sign-in, account switching and the default agent. The island keeps
+  the records fresh itself (`agentUsage`), so Omarchy's Agents widget is not needed. IPC `agentUsage`.
+- **VPN**: public address, place, network, route, latency and packet loss (`vpnLocation`), and a desktop
+  notification when one comes or goes (`vpnNotify`). IPC `vpnInfo`.
 - The restart button ignores further presses while the shell restarts; a double click left two shells
   running, with two bars.
 - A touchpad scrolls the lists inside a page instead of switching pages.

@@ -43,6 +43,7 @@ QtObject {
     file:    { en: ["file", "files"], es: ["archivo", "archivos"], ru: ["файл", "файла", "файлов"], tr: ["dosya"] },
     item:    { en: ["item", "items"], es: ["elemento", "elementos"], ru: ["элемент", "элемента", "элементов"], tr: ["öğe"] },
     agent:   { en: ["agent", "agents"], es: ["agente", "agentes"], ru: ["агент", "агента", "агентов"], tr: ["ajan"] },
+    prompt:  { en: ["prompt", "prompts"], es: ["mensaje", "mensajes"], ru: ["запрос", "запроса", "запросов"], tr: ["istem"] },
     minute:  { en: ["minute", "minutes"], es: ["minuto", "minutos"], ru: ["минута", "минуты", "минут"], tr: ["dakika"] }
   })
   function count(n, noun) {

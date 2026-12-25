@@ -146,7 +146,11 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   `~/.config/omarchy/vpn/profiles/`, the VPN plugin's folder, go through `wg-quick` and ask for your
   password unless sudo lets `wg-quick` through; WireGuard connections in NetworkManager need none.
   Tunnels another app brought up are shown. A profile with `PostUp`-style commands is not opened: they
-  would run as root. `"vpn": false` turns it off.
+  would run as root. `"vpn": false` turns it off. Above them: your public address, where it is and whose
+  network, whether internet traffic really takes the tunnel, latency and packet loss. A click copies
+  the address. For this the page asks `ipinfo.io` (over HTTPS, only while it is open, at most every ten
+  minutes and when a tunnel comes or goes) and pings `1.1.1.1` while a tunnel is up; `"vpnLocation": false`
+  stops both. A VPN coming or going sends a desktop notification.
 - **System** page: also what closing a laptop's **lid** does (suspend, lock, nothing, or only the built-in
   screen off), and the **network shares** found by `omarchy-share-discovery` when that is installed:
   switch it on and off, scan, open a share. The lid needs a small root helper, installed once from
@@ -178,8 +182,12 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   act on their own: the one under the pointer lights up in its agent's color, and hovering or
   clicking it opens that agent's page. When one of them goes idle the halves join back into one island.
 - **Usage**: the AI page and Home show the 5-hour and weekly limits of the agent on screen: Claude
-  and Codex from Omarchy's agents panel, Antigravity from `agy -p /usage` (local, no model call;
-  the quota group of the model agy is set to).
+  and Codex from Omarchy's usage records, Antigravity from `agy -p /usage` (local, no model call;
+  the quota group of the model agy is set to). The gauge button, or the agent's mark, opens **all
+  usage**: every agent and provider Omarchy knows with its limits, prepaid balance or spend, tokens
+  for the last seven days, models and accounts; sign in, switch account and choose the default agent
+  there. The island refreshes the records itself every 15 minutes, so Omarchy's Agents widget can
+  leave the bar (local models are still set up there, or with `omarchy models`).
 - **Live feed** (Claude Code, Codex, Antigravity CLI): under the sessions, the last prompts, replies, tool calls and
   their output, drawn the way the agent's terminal draws them. With several sessions, click a row
   to watch that one. It scrolls (wheel or drag) and follows new output while you are at the
@@ -395,6 +403,8 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `barOutline` | `true` | A slim line around the closed island when it follows the theme on the bar |
 | `devices` | `true` | Devices page: Logitech, SteelSeries, headsets, VIA keyboards |
 | `legionControl` | `true` | Legion page; needs the Legion Control Center plugin |
+| `vpnLocation` / `vpnNotify` | `true` | Public address, place and latency on the System page; a desktop notification when a VPN comes or goes (`false`: a banner) |
+| `agentUsage` | `true` | Refresh Omarchy's agent usage records and read them for the usage view |
 | `vpn` / `networkShares` / `lidControl` | `true` | The parts of the System page |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
 | `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `mail`, `calendar`, `documents`, `images`, `videos`, `screenshot`, `record`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |

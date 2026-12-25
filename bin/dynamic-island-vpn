@@ -4,6 +4,8 @@
   status      every tunnel, as JSON
   up ID       bring one up        (ID as status gives it)
   down ID     take one down
+  where       the address the internet sees and where it is, as JSON (asks ipinfo.io)
+  ping        latency in ms and packet loss in %, as JSON (two pings to 1.1.1.1)
 
 Three kinds: *.conf profiles in ~/.config/omarchy/vpn/profiles (the VPN
 plugin's folder) through wg-quick, WireGuard connections in NetworkManager,
@@ -11,6 +13,7 @@ and interfaces something else brought up, which are only shown. No key is ever
 read out: of a profile only Endpoint, AllowedIPs and the names of its settings
 are looked at.
 """
+import ipaddress
 import json
 import os
 import re
@@ -72,21 +75,60 @@ def networkmanager():
     return found
 
 
+def default_device():
+    """The interface traffic to the internet leaves by; nothing is sent."""
+    try:
+        out = subprocess.run(["ip", "-j", "route", "get", "1.1.1.1"], capture_output=True, text=True, timeout=5).stdout
+        return json.loads(out)[0].get("dev", "")
+    except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, AttributeError):
+        return ""
+
+
+def where():
+    """Over HTTPS, so nobody between here and the exit can make the answer up."""
+    try:
+        r = subprocess.run(["curl", "-q", "--silent", "--fail", "--proto", "=https", "--max-time", "6",
+                            "--max-filesize", "16384", "https://ipinfo.io/json"],
+                           capture_output=True, text=True, timeout=10)
+        d = json.loads(r.stdout)
+        ip = str(ipaddress.ip_address(d["ip"]))
+    except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError):
+        return fail("no answer")
+    text = lambda k: " ".join(str(d.get(k) or "").split())[:60]
+    country = text("country").upper()
+    print(json.dumps({"ip": ip, "city": text("city"), "country": country if re.fullmatch("[A-Z]{2}", country) else "",
+                      "org": re.sub(r"^AS\d+\s+", "", text("org"))}))
+    return 0
+
+
+def ping():
+    try:
+        out = subprocess.run(["ping", "-n", "-c", "2", "-i", "0.3", "-W", "2", "1.1.1.1"], capture_output=True,
+                             text=True, timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    loss = re.search(r"([\d.]+)% packet loss", out)
+    avg = re.search(r"= [\d.]+/([\d.]+)/", out)
+    print(json.dumps({"ms": round(float(avg[1])) if avg else -1, "loss": round(float(loss[1])) if loss else 100}))
+    return 0
+
+
 def status():
     up, seen, tunnels = interfaces(), set(), []
+    route = default_device() if up else ""
     for path in sorted(PROFILES.glob("*.conf"), key=lambda p: p.name.lower()):
         rx, tx = up.get(path.stem, (0, 0))
         seen.add(path.stem)
         tunnels.append({"id": "conf:" + path.stem, "name": path.stem, "kind": "profile", "active": path.stem in up,
-                        "rx": rx, "tx": tx, **profile(path)})
+                        "route": path.stem == route, "rx": rx, "tx": tx, **profile(path)})
     for c in networkmanager():
         rx, tx = up.get(c["device"], (0, 0))
         seen.add(c["device"])
         tunnels.append({"id": "nm:" + c["uuid"], "name": c["name"], "kind": "networkmanager", "active": c["active"],
-                        "rx": rx, "tx": tx, "endpoint": "", "full": False, "blocked": ""})
+                        "route": bool(route) and c["device"] == route, "rx": rx, "tx": tx, "endpoint": "", "full": False, "blocked": ""})
     for name in sorted(set(up) - seen):
         tunnels.append({"id": "if:" + name, "name": name, "kind": "other", "active": True,
-                        "rx": up[name][0], "tx": up[name][1], "endpoint": "", "full": False, "blocked": ""})
+                        "route": name == route, "rx": up[name][0], "tx": up[name][1], "endpoint": "", "full": False, "blocked": ""})
     return tunnels
 
 
@@ -140,6 +182,10 @@ def main(argv):
     if argv == ["status"]:
         print(json.dumps({"tunnels": status(), "folder": str(PROFILES)}))
         return 0
+    if argv == ["where"]:
+        return where()
+    if argv == ["ping"]:
+        return ping()
     if len(argv) == 2 and argv[0] in ("up", "down"):
         return switch(argv[1], argv[0] == "up")
     print(__doc__, file=sys.stderr)

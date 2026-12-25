@@ -44,7 +44,15 @@ Page {
   readonly property color tint: island.profile(agentId).color
   readonly property string logo: island.logoFor(agentId)
 
-  implicitHeight: col.implicitHeight + 8
+  // The usage view takes the page's place until it is closed.
+  property bool usageOpen: false
+  function openUsage(id) {
+    if (id === "antigravity") agents.agyUsageRefresh()
+    usageView.open(id)
+    usageOpen = true
+  }
+
+  implicitHeight: (usageOpen ? usageView.implicitHeight : col.implicitHeight) + 8
 
   readonly property var profile: island.profile(agentId)
   // "full" / "status": the agent reports sessions once connected;
@@ -52,7 +60,7 @@ Page {
   readonly property bool connectable: profile.integration !== "none"
   readonly property bool connected: agents.installed[agentId] === true
 
-  onShownChanged: if (!shown) agentBar.open = false
+  onShownChanged: if (!shown) { agentBar.open = false; usageOpen = false }
 
   // ---- live preview (Claude Code, Codex and Antigravity)
   // Follows the focused session; with several, click a row to watch it.
@@ -139,8 +147,19 @@ Page {
       : tone === "red" ? Theme.red : Theme.secondary
   }
 
+  AgentUsageView {
+    id: usageView
+    visible: page.usageOpen
+    width: parent.width
+    island: page.island
+    shown: page.shown && page.usageOpen
+    onClosed: page.usageOpen = false
+  }
+  Binding { target: page.island.agentUsage; property: "watching"; value: usageView.shown }
+
   Column {
     id: col
+    visible: !page.usageOpen
     width: parent.width
     spacing: 12
 
@@ -162,9 +181,20 @@ Page {
           color: Theme.tertiary
         }
       }
-      RefreshButton {
+      Row {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
+        spacing: 8
+        IslandButton {
+          size: 30
+          icon: "gauge"
+          iconSize: 15
+          text: I18n.t("Kullanım")
+          fontSize: 12
+          accessibleName: I18n.t("Kullanım ayrıntıları")
+          onClicked: page.openUsage("")
+        }
+        RefreshButton {}
       }
     }
     Column {
@@ -402,7 +432,7 @@ Page {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: agents.openUsage()
+          onClicked: page.openUsage(page.agentId)
           Accessible.role: Accessible.Button
           Accessible.name: I18n.t("Kullanım ayrıntıları")
         }
@@ -1132,6 +1162,7 @@ GlassSheen {}
       visible: !page.overview
       spacing: 8
       RefreshButton { size: 36; anchors.verticalCenter: parent.verticalCenter }
+      IslandButton { size: 36; icon: "gauge"; accessibleName: I18n.t("Kullanım ayrıntıları"); onClicked: page.openUsage(page.agentId) }
       IslandButton {
         size: 36
         icon: "plus"

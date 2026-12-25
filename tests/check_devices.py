@@ -216,6 +216,22 @@ vpn("up", "nm:aaaa-1")
 assert said()[-1] == "nmcli --wait 20 connection up uuid aaaa-1"
 for bad in ("conf:evil", "if:wg-mullvad", "conf:../../x", "conf:a-name-that-is-too-long"):
     assert vpn("up", bad).returncode == 1 and not [c for c in said() if "nmcli -t" not in c], bad
+# Which tunnel the internet traffic takes, the public address, latency.
+assert not any(x["route"] for x in json.loads(vpn("status").stdout)["tunnels"])
+stub("ip", """echo '[{"dst":"1.1.1.1","dev":"full"}]'""")
+assert [x["name"] for x in json.loads(vpn("status").stdout)["tunnels"] if x["route"]] == ["full"]
+stub("curl", """echo '{"ip":"203.0.113.7","city":"Oslo","country":"no","org":"AS64500 Example  Net","loc":"1,2"}'""")
+said()
+assert json.loads(vpn("where").stdout) == {"ip": "203.0.113.7", "city": "Oslo", "country": "NO", "org": "Example Net"}
+assert [c.split()[-1] for c in said()] == ["https://ipinfo.io/json"]
+for answer in ("exit 22", "echo '<html>'", "echo '[]'", """echo '{"ip":"<b>1</b>"}'"""):
+    stub("curl", answer)
+    r = vpn("where")
+    assert r.returncode == 1 and not r.stdout, answer
+stub("ping", 'printf "2 packets transmitted, 1 received, 50%% packet loss, time 1ms\\nrtt min/avg/max/mdev = 10.1/23.6/30.2/1.0 ms\\n"')
+assert json.loads(vpn("ping").stdout) == {"ms": 24, "loss": 50}
+stub("ping", "exit 2")
+assert json.loads(vpn("ping").stdout) == {"ms": -1, "loss": 100}
 stub("pkexec", "exit 126")
 r = vpn("down", "conf:full")
 assert r.returncode == 1 and r.stderr.strip() == "cancelled"
