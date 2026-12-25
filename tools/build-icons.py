@@ -36,6 +36,12 @@ ICONS = {
     "moon": ("moon", "Outline"), "sun": ("sun", "Outline"),
     "palette": ("palette", "Outline"), "droplet": ("droplet", "Outline"), "square-solid": ("colors-square", "Outline"),
     "bell": ("bell", "Outline"), "globe": ("globe", "Outline"), "sparkles": ("sparkles", "Outline"), "record": ("record-circle", "Filled"),
+    "headphones": ("headphones", "Outline"), "keyboard": ("keyboard", "Outline"), "mouse": ("mouse", "Outline"),
+    "phone": ("mobile", "Outline"), "bluetooth": ("bluetooth", "Outline"),
+    "wifi": ("wifi", "Outline"), "wifi-off": ("wifi-off", "Outline"), "shield": ("shield-check", "Outline"),
+    "house": ("smart-home", "Outline"), "sliders": ("tuning2", "Outline"), "laptop": ("laptop", "Outline"),
+    "server": ("server", "Outline"), "settings": ("settings", "Outline"), "chevron-down": ("chevron-down", "Outline"),
+    "devices": ("devices", "Outline"), "gauge": ("speedometer", "Outline"),
 }
 
 # Drawn here (not in Reicon's set used above): name -> inner SVG markup.

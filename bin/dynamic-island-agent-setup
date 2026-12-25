@@ -8,15 +8,16 @@
   agents: claude, codex, antigravity, opencode, or "all"
   (`--remove gemini` still cleans up hooks from older versions)
 
-Every config file is backed up before it is changed, and only entries that
-point at this plugin are ever added or removed.
+Every config file is backed up before it is changed (backup and new file keep
+its permissions; a new file is private), and only handlers that run this
+plugin's hook are ever added or removed.
 """
 
 import glob
 import json
 import os
 import shlex
-import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -25,6 +26,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.path.join(HERE, "dynamic-island-hook")
 OPENCODE_PLUGIN = os.path.join(HERE, "..", "agents", "opencode", "dynamic-island.js")
 HOME = os.path.expanduser("~")
+# Commands this plugin has registered: from here, or from where Omarchy
+# installs it. Anything else, however similar, belongs to someone else.
+OWN_HOOKS = {HOOK, os.path.join(HOME, ".config", "omarchy", "plugins",
+                                "io.github.ofa14-prog.dynamic-island", "bin", "dynamic-island-hook")}
 XDG_CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 
 AGENTS = ["claude", "codex", "antigravity", "opencode"]
@@ -74,9 +79,8 @@ TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDen
 def load(path):
     if not os.path.exists(path):
         return {}
-    with open(path) as f:
-        text = f.read().strip()
-    return json.loads(text) if text else {}
+    with open(path, "rb") as f:
+        return parse(f.read())
 
 
 def prune_backups(path, keep=3):
@@ -89,99 +93,183 @@ def prune_backups(path, keep=3):
             pass
 
 
-def save(path, data):
-    # A symlinked config (dotfile managers) stays a symlink: write its target.
-    path = os.path.realpath(path)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    mode = 0o600
-    if os.path.exists(path):
-        mode = os.stat(path).st_mode & 0o777
-        shutil.copy2(path, f"{path}.bak.dynamic-island.{int(time.time())}")
-        prune_backups(path)
-    # A fresh, exclusively created temp file next to the target (never a
-    # predictable name that could be a planted symlink).
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".dynamic-island-")
+def parse(raw):
+    return json.loads(raw) if raw.strip() else {}
+
+
+def write_private(path, data, mode):
+    """A new file at path, never readable by others while it is written."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        os.fchmod(f.fileno(), mode)
+
+
+def read_version(path):
+    """The file's bytes and permissions, or (None, 0600) if there is none."""
     try:
-        with os.fdopen(fd, "w") as f:
+        with open(path, "rb") as f:
+            return f.read(), stat.S_IMODE(os.fstat(f.fileno()).st_mode)
+    except FileNotFoundError:
+        return None, 0o600
+
+
+def update(path, change):
+    """Apply change(settings) to a settings file. If anyone else changes the
+    file meanwhile, theirs is kept: start again from the new version, and give
+    up, with the file untouched, if it never holds still."""
+    # A symlinked config (dotfiles) stays a symlink: its target is replaced.
+    path = os.path.realpath(path)
+    for _ in range(5):
+        version = read_version(path)
+        settings = parse(version[0] or b"")
+        if change(settings) is False:
+            return
+        if replace(path, settings, version):
+            return
+    raise SystemExit(f"{path} keeps changing: left untouched, try again")
+
+
+def replace(path, data, version):
+    """Write data over exactly the version it was made from; False if the file
+    is no longer that version."""
+    before, mode = version
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".dynamic-island.", dir=os.path.dirname(path))
+    backup = None
+    done = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.write("\n")
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
+            os.fchmod(f.fileno(), mode)
+        if before is None:
+            try:
+                os.link(tmp, path)          # fails if someone made it meanwhile
+                done = True
+            except FileExistsError:
+                pass
+        else:
+            backup = f"{path}.bak.dynamic-island.{time.time_ns()}"
+            write_private(backup, before, mode)
+            # The last thing before the swap.
+            if read_version(path) == version:
+                os.replace(tmp, path)
+                done = True
+                prune_backups(path)
+        return done
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        if backup and not done and os.path.lexists(backup):
+            os.unlink(backup)
 
 
-def is_ours(entry):
-    if not isinstance(entry, dict):
+def is_ours(handler):
+    """A handler that runs this plugin's own hook, and nothing else."""
+    if not isinstance(handler, dict):
         return False
-    if "dynamic-island-hook" in str(entry.get("command", "")):
-        return True
-    return any("dynamic-island-hook" in str(h.get("command", "")) for h in entry.get("hooks", []) if isinstance(h, dict))
+    command = handler.get("command")
+    return isinstance(command, str) and any(
+        command == run or command.startswith(run + " --agent ")
+        # Quoted now; older versions registered the bare path.
+        for hook in OWN_HOOKS for run in (hook, shlex.quote(hook)))
+
+
+def hook_events(settings):
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    if not isinstance(settings, dict) or not (hooks is None or isinstance(hooks, dict)):
+        raise SystemExit("Unexpected hooks in the agent's settings: left untouched")
+    return hooks or {}
 
 
 def strip(settings):
-    hooks = settings.get("hooks") or {}
-    for event in list(hooks):
-        if not isinstance(hooks[event], list):
+    """Take out this plugin's handlers. Everything else stays, including
+    other handlers that share a matcher group with one of them."""
+    hooks = hook_events(settings)
+    removed = False
+    for event, entries in list(hooks.items()):
+        if not isinstance(entries, list):
             continue
-        hooks[event] = [e for e in hooks[event] if not is_ours(e)]
-        if not hooks[event]:
+        kept = []
+        for entry in entries:
+            if is_ours(entry):                      # Antigravity's flat events
+                continue
+            group = entry.get("hooks") if isinstance(entry, dict) else None
+            if isinstance(group, list) and any(is_ours(h) for h in group):
+                rest = [h for h in group if not is_ours(h)]
+                if not rest:
+                    continue
+                entry = {**entry, "hooks": rest}
+            kept.append(entry)
+        if kept == entries:
+            continue
+        removed = True
+        if kept:
+            hooks[event] = kept
+        else:
             del hooks[event]
-    if hooks:
-        settings["hooks"] = hooks
-    else:
+    if removed and not hooks:
         settings.pop("hooks", None)
 
 
 def has_ours(settings):
-    return any(is_ours(e) for entries in (settings.get("hooks") or {}).values()
-               if isinstance(entries, list) for e in entries)
+    for entries in hook_events(settings).values():
+        for entry in entries if isinstance(entries, list) else []:
+            group = entry.get("hooks") if isinstance(entry, dict) else None
+            if is_ours(entry) or (isinstance(group, list) and any(is_ours(h) for h in group)):
+                return True
+    return False
 
 
-def install_hooks(path, agent, events, seconds=True, matcher="*"):
-    settings = load(path)
-    strip(settings)
-    hooks = settings.setdefault("hooks", {})
-    for event, is_async in events.items():
-        handler = {"type": "command", "command": hook_command(agent)}
-        if is_async is None:          # Gemini: synchronous, timeout in ms
-            handler["timeout"] = 5000
-        elif is_async:
-            handler.update({"async": True, "timeout": 5})
-        else:
-            # A day: the hook waits for your answer while the agent's own
-            # prompt stays live in the terminal.
-            handler["timeout"] = 86400
-        entry = {"hooks": [handler]}
-        if matcher and event in TOOL_EVENTS:
-            entry["matcher"] = matcher
-        hooks.setdefault(event, []).append(entry)
-    save(path, settings)
+def install_hooks(path, agent, events, matcher="*"):
+    def change(settings):
+        strip(settings)
+        hooks = settings.setdefault("hooks", {})
+        for event, is_async in events.items():
+            handler = {"type": "command", "command": hook_command(agent)}
+            if is_async:
+                handler.update({"async": True, "timeout": 5})
+            else:
+                # A day: the hook waits for your answer while the agent's own
+                # prompt stays live in the terminal.
+                handler["timeout"] = 86400
+            entry = {"hooks": [handler]}
+            if matcher and event in TOOL_EVENTS:
+                entry["matcher"] = matcher
+            hooks.setdefault(event, []).append(entry)
+    update(path, change)
 
 
 def remove_hooks(path):
-    if not os.path.exists(path):
-        return
-    settings = load(path)
-    if not has_ours(settings):
-        return
-    strip(settings)
-    save(path, settings)
+    def change(settings):
+        if not has_ours(settings):
+            return False
+        strip(settings)
+    update(path, change)
 
 
 def install_antigravity(path):
-    settings = load(path)
-    strip(settings)
-    hooks = settings.setdefault("hooks", {})
-    for event in ANTIGRAVITY_TOOL_EVENTS:
-        hooks.setdefault(event, []).append({"matcher": ".*", "hooks": [
-            {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10}]})
-    for event in ANTIGRAVITY_EVENTS:
-        hooks.setdefault(event, []).append(
-            {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10})
-    save(path, settings)
+    def change(settings):
+        strip(settings)
+        hooks = settings.setdefault("hooks", {})
+        for event in ANTIGRAVITY_TOOL_EVENTS:
+            hooks.setdefault(event, []).append({"matcher": ".*", "hooks": [
+                {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10}]})
+        for event in ANTIGRAVITY_EVENTS:
+            hooks.setdefault(event, []).append(
+                {"type": "command", "command": f"{shlex.quote(HOOK)} --agent antigravity {event}", "timeout": 10})
+    update(path, change)
+
+
+def opencode_ours(target):
+    """The link this plugin made (also one left dangling by a moved plugin)."""
+    if not os.path.islink(target):
+        return False
+    link = os.path.join(os.path.dirname(target), os.readlink(target))
+    tail = os.path.join("agents", "opencode", "dynamic-island.js")
+    own = {os.path.join(os.path.dirname(os.path.dirname(hook)), tail) for hook in OWN_HOOKS}
+    return os.path.normpath(link) in {os.path.normpath(p) for p in own}
 
 
 def install(agent):
@@ -197,13 +285,12 @@ def install(agent):
     if agent == "opencode":
         target = opencode_file()
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        if os.path.lexists(target):
-            if not os.path.islink(target):
-                # Someone's own file of that name: keep it.
-                os.replace(target, f"{target}.bak.dynamic-island.{int(time.time())}")
-            else:
-                os.remove(target)
-        os.symlink(os.path.realpath(OPENCODE_PLUGIN), target)
+        if opencode_ours(target):
+            os.remove(target)
+        try:
+            os.symlink(os.path.realpath(OPENCODE_PLUGIN), target)   # never replaces a file
+        except FileExistsError:
+            raise SystemExit(f"Another OpenCode plugin is already at {target}: left untouched")
         return target
     raise SystemExit(f"Unknown agent: {agent} (choose from {', '.join(AGENTS)})")
 
@@ -219,7 +306,7 @@ def remove(agent):
         remove_hooks(antigravity_file())
     elif agent == "opencode":
         target = opencode_file()
-        if os.path.islink(target) and "dynamic-island" in os.readlink(target):
+        if opencode_ours(target):
             os.remove(target)
 
 
@@ -227,13 +314,13 @@ def status():
     def hooked(path):
         try:
             return has_ours(load(path))
-        except (OSError, ValueError):
+        except (OSError, ValueError, SystemExit):
             return False
     return {
         "claude": hooked(claude_file()),
         "codex": hooked(codex_file()),
         "antigravity": hooked(antigravity_file()),
-        "opencode": os.path.lexists(opencode_file()),
+        "opencode": opencode_ours(opencode_file()),
     }
 
 

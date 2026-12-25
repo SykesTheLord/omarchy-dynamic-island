@@ -11,6 +11,10 @@
 #                                      listed on plugins.omarchy.org; added with
 #                                      `omarchy plugin add` if missing), then
 #                                      clear the center as above
+#   dynamic-island-bar-setup --beside keep your bar (Station, Omarchy's own):
+#                                      put the island's bar widget in the
+#                                      center and what was there next to it,
+#                                      where it slides aside for the island
 #   dynamic-island-bar-setup --undo   restore the bar layout (and bar) saved
 #                                      before
 #
@@ -19,6 +23,7 @@
 
 set -euo pipefail
 
+island=io.github.ofa14-prog.dynamic-island
 config="$HOME/.config/omarchy/shell.json"
 backup="$config.bak.dynamic-island"
 
@@ -34,6 +39,8 @@ safe_copy() {
 if [[ ${1:-} == "--undo" ]]; then
   if [[ -f $backup ]]; then
     safe_copy "$backup" "$config"
+    # Used up: the next setup starts from the layout of its own day.
+    rm -f -- "$backup"
   else
     # There was no shell.json before: going back means Omarchy's defaults.
     rm -f "$config"
@@ -63,7 +70,21 @@ if [[ ${1:-} == "--recommended" ]]; then
   [[ -f $config ]] && layout=$config
 fi
 
-mapfile -t center < <(jq -r '.bar.layout.center[]?.id // empty' "$layout")
+# The island's own bar widget belongs in the center: it stays.
+mapfile -t center < <(jq -r '.bar.layout.center[]? | .id? // . | strings | select(. != "'"$island"'")' "$layout")
+
+if [[ ${1:-} == "--beside" ]]; then
+  # `put` leaves a widget already on the bar where it is; `move` then centers it.
+  omarchy bar put "$island" --section center >/dev/null
+  omarchy bar move "$island" --section center >/dev/null
+  for ((i = ${#center[@]} - 1; i >= 0; i--)); do
+    omarchy bar move "${center[i]}" --section centerEnd --index 0 >/dev/null
+    echo "Moved ${center[i]} next to the island"
+  done
+  echo "Done. Undo with: $(basename "$0") --undo"
+  exit 0
+fi
+
 if ((${#center[@]} == 0)); then
   echo "The bar center is already empty."
   exit 0

@@ -1,0 +1,73 @@
+#!/bin/bash
+# The laptop lid, for the island's System page.
+#
+#   dynamic-island-lid status          three lines: laptop|-, helper|-, the mode
+#   dynamic-island-lid set MODE        suspend | lock | ignore | display-off
+#   dynamic-island-lid screen on|off   the built-in screen
+#
+# The mode in force is logind's drop-in, which the root helper writes.
+# "ignore" and "display-off" look the same there, so the name picked is kept
+# next to it: in the Lid Control plugin's entry in shell.json when there is
+# one (its widget and the island then agree), else in the island's state.
+
+set -euo pipefail
+
+helper=/usr/local/libexec/omarchy-lid-control-set
+dropin=${DYNAMIC_ISLAND_LID_DROPIN:-/etc/systemd/logind.conf.d/90-omarchy-lid-control.conf}
+config="$HOME/.config/omarchy/shell.json"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/dynamic-island-lid"
+plugin=io.github.sykesthelord.lid-control
+
+named() {
+  local name=""
+  [[ -f $config ]] && name=$(jq -r --arg id "$plugin" '
+    [(.plugins[]?, .bar.layout[]?[]?) | select(type == "object" and .id == $id) | .mode // empty][0] // ""' "$config" 2>/dev/null) || true
+  [[ -z $name && -f $state ]] && name=$(head -c 32 -- "$state" | head -n 1)
+  printf '%s' "$name"
+}
+
+case ${1:-} in
+  status)
+    if command -v omarchy-hw-laptop >/dev/null && omarchy-hw-laptop; then echo laptop; else echo -; fi
+    if [[ -x $helper ]]; then echo helper; else echo -; fi
+    action=$(sed -n 's/^HandleLidSwitch=//p' "$dropin" 2>/dev/null | tail -n 1) || true
+    case ${action:-suspend} in
+      ignore) if [[ $(named) == display-off ]]; then echo display-off; else echo ignore; fi ;;
+      lock) echo lock ;;
+      *) echo suspend ;;
+    esac
+    ;;
+  set)
+    mode=${2:-}
+    case $mode in suspend | lock | ignore | display-off) ;; *) echo "unknown mode: $mode" >&2; exit 2 ;; esac
+    pkexec "$helper" "$mode"
+    mkdir -p "$(dirname "$state")"
+    printf '%s\n' "$mode" >"$state"
+    if [[ -f $config ]] && jq -e --arg id "$plugin" 'any(.plugins[]?, .bar.layout[]?[]?; type == "object" and .id == $id)' "$config" >/dev/null 2>&1; then
+      # Written beside the real file (it may be a symlink into a dotfiles
+      # folder) and renamed over it, so the shell never reads half of it.
+      real=$(readlink -f -- "$config")
+      tmp=$(mktemp "$real.XXXXXX")
+      trap 'rm -f -- "$tmp"' EXIT
+      jq --arg id "$plugin" --arg mode "$mode" '
+        def pick: if type == "object" and .id == $id then .mode = $mode else . end;
+        if .plugins then .plugins |= map(pick) else . end
+        | if .bar.layout then .bar.layout |= map_values(if type == "array" then map(pick) else . end) else . end' "$real" >"$tmp"
+      chmod --reference="$real" -- "$tmp"
+      mv -f -- "$tmp" "$real"
+    fi
+    ;;
+  screen)
+    case ${2:-} in on | off) ;; *) echo "usage: $(basename "$0") screen on|off" >&2; exit 2 ;; esac
+    name=$(hyprctl monitors all -j | jq -r '[.[].name | select(test("^(eDP|LVDS|DSI)"))][0] // ""')
+    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || { echo "no built-in screen" >&2; exit 1; }
+    # Hyprland's Lua dispatchers, then the older syntax. hyprctl exits 0 on a
+    # refusal too, so its answer is what counts.
+    [[ $(hyprctl dispatch "hl.dsp.dpms({ action = \"$2\", monitor = \"$name\" })" 2>&1) == ok ]] ||
+      [[ $(hyprctl dispatch dpms "$2" "$name" 2>&1) == ok ]]
+    ;;
+  *)
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

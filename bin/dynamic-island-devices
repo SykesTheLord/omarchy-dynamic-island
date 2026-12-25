@@ -1,0 +1,706 @@
+#!/usr/bin/env python3
+"""Mice, keyboards and headsets for the island's Devices page. JSON out.
+
+  list                           what is connected, with batteries
+  details ID                     its settings
+  set ID KEY VALUE               change one
+  keymap ID LAYER                a VIA/Vial keyboard's layer, laid out
+  remap ID LAYER ROW COL CODE    put a keycode on a key
+  layout ID                      fetch the keyboard's drawing from usevia.app
+
+Batteries come from the kernel (Logitech and others), from the mouse itself
+(wireless SteelSeries) and from HeadsetControl. Settings go through Solaar
+(Logitech), rivalcfg (SteelSeries mice) and HeadsetControl where those are
+installed. VIA keyboards are spoken to directly (QMK's quantum/via.h), their
+drawing comes from the keyboard (Vial), from a definition in
+~/.config/omarchy/via/, or from usevia.app when asked.
+
+The SteelSeries battery commands are rivalcfg's (https://github.com/flozz/rivalcfg).
+"""
+import json
+import lzma
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HIDRAW = Path("/sys/class/hidraw")
+POWER = Path("/sys/class/power_supply")
+DEV = Path("/dev")
+HOME = Path.home()
+VIA_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "omarchy/via"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "omarchy/dynamic-island-devices.json"
+
+
+class Fail(Exception):
+    pass
+
+
+def read(path):
+    try:
+        return path.read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def run(argv, timeout=8):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return subprocess.CompletedProcess(argv, 1, "", "")
+
+
+# ---------------------------------------------------------------- HID
+
+class Hid:
+    """One hidraw device. Report 0, 32 bytes for VIA."""
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+
+    def write(self, data):
+        os.write(self.fd, bytes([0]) + bytes(data))
+
+    def read(self, timeout=0.3):
+        if not select.select([self.fd], [], [], timeout)[0]:
+            return b""
+        return os.read(self.fd, 64)
+
+    def close(self):
+        os.close(self.fd)
+
+
+open_hid = Hid
+
+
+def hidraws():
+    found = []
+    for node in sorted(HIDRAW.glob("hidraw*"), key=lambda p: int(p.name[6:] or 0)):
+        info = dict(l.split("=", 1) for l in read(node / "device/uevent").splitlines() if "=" in l)
+        ids = info.get("HID_ID", "").split(":")
+        if len(ids) != 3:
+            continue
+        try:
+            desc = (node / "device/report_descriptor").read_bytes()
+        except OSError:
+            desc = b""
+        number = read(Path(os.path.realpath(node / "device")).parent / "bInterfaceNumber")
+        found.append({"path": str(DEV / node.name), "vid": int(ids[1], 16), "pid": int(ids[2], 16), "iface": number,
+                      "name": info.get("HID_NAME", ""), "desc": desc})
+    return found
+
+
+def key_of(h):
+    return f"{h['vid']:04x}:{h['pid']:04x}:{h['iface']}"
+
+
+def tidy(name):
+    # "SteelSeries SteelSeries Aerox 9 Wireless"
+    words = re.sub(r"\s+", " ", name).strip().split(" ")
+    return " ".join(w for i, w in enumerate(words) if i == 0 or w != words[i - 1])[:48]
+
+
+# ---------------------------------------------------------------- SteelSeries mice
+
+# product: (USB interface, command, wireless link)
+_AEROX = {0x183A: 0, 0x187A: 0, 0x1838: 1, 0x1878: 1, 0x1854: 0, 0x185E: 0, 0x1862: 0, 0x1852: 1, 0x185C: 1, 0x1860: 1,
+          0x185A: 0, 0x1876: 0, 0x1858: 1, 0x1874: 1, 0x1842: 0, 0x184A: 0, 0x1840: 1, 0x1848: 1}
+STEEL = {pid: ("03", bytes([0x92 | 0x40 * air])) for pid, air in _AEROX.items()}
+STEEL.update({0x1872: ("03", b"\xaa\x01"), 0x1830: ("03", b"\xaa\x01"), 0x172B: ("00", b"\xaa\x01"), 0x1726: ("00", b"\xaa\x01")})
+
+
+def steel_battery(h):
+    """(percent or -1 when asleep or off, charging)"""
+    command = STEEL[h["pid"]][1]
+    dev = open_hid(h["path"])
+    try:
+        while dev.read(0):
+            pass
+        dev.write(command)
+        data = dev.read(0.25)
+    finally:
+        dev.close()
+    if len(data) < 3 and command[0] == 0xAA or len(data) < 2:
+        return -1, False
+    level, charging = (data[0], bool(data[2])) if command[0] == 0xAA else (((data[1] & 0x7F) - 1) * 5, bool(data[1] & 0x80))
+    return (level, charging) if 0 <= level <= 100 else (-1, False)
+
+
+def rivalcfg_controls(dev_id):
+    text = run(["rivalcfg", "--help"]).stdout
+    saved = load_state().get(dev_id, {})
+    controls = []
+    if re.search(r"--sensitivity\b", text):
+        controls.append({"key": "presets", "type": "presets", "options": ["400", "800", "1200", "1600", "2400", "3200"],
+                         "max": 5, "value": saved.get("presets", "")})
+    if re.search(r"--polling-rate\b", text):
+        controls.append({"key": "rate", "type": "choice", "options": ["125", "250", "500", "1000"], "value": saved.get("rate", "")})
+    if rivalcfg_colors(text):
+        controls.append({"key": "color", "type": "color", "rainbow": "--rainbow-effect" in text, "value": saved.get("color", "")})
+    return controls
+
+
+def rivalcfg_colors(text):
+    return sorted(set(re.findall(r"--[a-z0-9-]*color\b", text)) - {"--reactive-color"})
+
+
+def rivalcfg_set(key, value):
+    if key == "presets" and re.fullmatch(r"\d{3,5}(,\d{3,5}){0,4}", value):
+        args = ["--sensitivity", value]
+    elif key == "rate" and value in ("125", "250", "500", "1000"):
+        args = ["--polling-rate", value]
+    elif key == "color" and value == "rainbow":
+        args = ["--rainbow-effect"]
+    elif key == "color" and re.fullmatch(r"#[0-9a-f]{6}", value):
+        args = [x for option in rivalcfg_colors(run(["rivalcfg", "--help"]).stdout) for x in (option, value)]
+    else:
+        raise Fail("bad value")
+    r = run(["rivalcfg", *args])
+    if not args or r.returncode:
+        raise Fail((r.stderr.strip().splitlines() or ["rivalcfg failed"])[-1][:160])
+
+
+# ---------------------------------------------------------------- Logitech, through Solaar
+
+SOLAAR = {"dpi": "dpi", "report_rate": "rate", "report_rate_extended": "rate",
+          "hires-smooth-resolution": "smooth", "hires-smooth-invert": "invert"}
+
+
+def solaar_name(node):
+    """How Solaar knows the device: its serial, or the name without the type."""
+    serial = re.sub(r"[^0-9A-Fa-f]", "", read(node / "serial_number").partition("-")[2])
+    name = re.sub(r"^(Logitech )?(Wireless (Mouse|Keyboard|Touchpad) )?", "", read(node / "model_name"))
+    return [x for x in (serial.upper() if len(serial) == 8 else "", name) if x]
+
+
+def solaar_read(node):
+    for name in solaar_name(node):
+        r = run(["solaar", "config", name], 15)
+        if r.returncode == 0 and " = " in r.stdout:
+            return name, r.stdout
+    raise Fail("Solaar does not see this device")
+
+
+def solaar_controls(text):
+    controls, options = [], []
+    for line in text.splitlines():
+        m = re.match(r"#\s+possible values: one of \[(.*)\]", line)
+        if m:
+            options = [x.strip() for x in m[1].split(",") if x.strip()]
+            continue
+        m = re.match(r"([\w-]+) = (.*)$", line)
+        if not m:
+            continue
+        name, value = m[1], m[2].strip()
+        if name in SOLAAR and not value.startswith("?"):
+            if options:
+                controls.append({"key": name, "label": SOLAAR[name], "type": "choice", "options": options, "value": value})
+            elif value in ("True", "False"):
+                controls.append({"key": name, "label": SOLAAR[name], "type": "toggle", "value": value == "True"})
+        options = []
+    return controls
+
+
+# ---------------------------------------------------------------- headsets, through HeadsetControl
+
+def headsets():
+    if not shutil.which("headsetcontrol"):
+        return []
+    try:
+        return json.loads(run(["headsetcontrol", "-o", "json"], 12).stdout).get("devices", [])
+    except ValueError:
+        return []
+
+
+def headset_id(d):
+    return "headset:%04x:%04x" % (int(d["id_vendor"], 16), int(d["id_product"], 16))
+
+
+def headset_controls(d):
+    can, saved, controls = d.get("capabilities", []), load_state().get(headset_id(d), {}), []
+    if "CAP_SIDETONE" in can:
+        level = (d.get("sidetone") or {}).get("level", saved.get("sidetone", -1))
+        controls.append({"key": "sidetone", "type": "range", "min": 0, "max": 128, "value": int(level)})
+    if "CAP_ANC" in can:
+        controls.append({"key": "anc", "type": "choice", "options": ["0", "1", "2"], "value": str(saved.get("anc", ""))})
+    if "CAP_LIGHTS" in can:
+        controls.append({"key": "lights", "type": "choice", "options": ["0", "1"], "value": str(saved.get("lights", ""))})
+    if "CAP_INACTIVE_TIME" in can:
+        controls.append({"key": "sleep", "type": "choice", "options": ["0", "10", "30", "60"], "value": str(saved.get("sleep", ""))})
+    return controls
+
+
+def headset_set(dev_id, key, value):
+    option = {"sidetone": "--sidetone", "anc": "--anc", "lights": "--light", "sleep": "--inactive-time"}.get(key)
+    if not option or not re.fullmatch(r"\d{1,3}", value) or int(value) > 128:
+        raise Fail("bad value")
+    r = run(["headsetcontrol", "--device", dev_id.partition(":")[2], option, value, "-o", "json"], 12)
+    if r.returncode:
+        raise Fail("HeadsetControl could not change it")
+
+
+# ---------------------------------------------------------------- VIA and Vial keyboards
+
+def is_via(h):
+    # Usage page 0xFF60, usage 0x61: QMK's raw HID.
+    return h["desc"][:5] == b"\x06\x60\xff\x09\x61"
+
+
+class Via:
+    def __init__(self, h):
+        self.h = h
+        self.dev = open_hid(h["path"])
+        self.protocol = int.from_bytes(self.ask(0x01)[1:3], "big")
+        if not 9 <= self.protocol <= 13:
+            raise Fail("unsupported VIA protocol %d" % self.protocol)
+        self.layers = max(1, min(32, self.ask(0x11)[1]))
+
+    def close(self):
+        self.dev.close()
+
+    def ask(self, *data, echo=1):
+        """Send a command, wait for its answer; `echo` leading bytes must come back."""
+        for _ in range(3):
+            while self.dev.read(0):
+                pass
+            self.dev.write(bytes(data).ljust(32, b"\0"))
+            end = time.monotonic() + 0.5
+            while time.monotonic() < end:
+                r = self.dev.read(0.2)
+                if len(r) >= 32 and (r[:echo] == bytes(data[:echo]) or r[0] == 0xFF and echo):
+                    return r
+        raise Fail("the keyboard does not answer")
+
+    # -- brightness: RGB matrix, RGB light, LED matrix, backlight
+    def light(self):
+        if self.protocol < 11:
+            return None
+        for channel in (3, 2, 5, 1):
+            r = self.ask(0x08, channel, 1)
+            if r[0] == 0x08 and r[1:3] == bytes([channel, 1]):
+                return channel, r[3]
+        return None
+
+    def set_light(self, value):
+        light = self.light()
+        if not light:
+            raise Fail("no lighting")
+        self.ask(0x07, light[0], 1, value)
+        self.ask(0x09, light[0])
+
+    # -- keymap
+    def layer(self, layer, rows, cols):
+        start, size, out = layer * rows * cols * 2, rows * cols * 2, b""
+        while len(out) < size:
+            n, at = min(28, size - len(out)), start + len(out)
+            out += self.ask(0x12, at >> 8, at & 255, n, echo=4)[4:4 + n]
+        return [int.from_bytes(out[i:i + 2], "big") for i in range(0, size, 2)]
+
+    def key(self, layer, row, col):
+        return int.from_bytes(self.ask(0x04, layer, row, col, echo=4)[4:6], "big")
+
+    def set_key(self, layer, row, col, code):
+        self.ask(0x05, layer, row, col, code >> 8, code & 255, echo=4)
+        if self.key(layer, row, col) != code:
+            raise Fail("the keyboard did not take the key")
+
+    # -- the drawing a Vial keyboard carries
+    def vial_definition(self):
+        if self.protocol != 9:
+            return None
+        size = int.from_bytes(self.ask(0xFE, 0x01, echo=0)[:4], "little")
+        # Plain VIA firmware echoes an unknown command back: no size.
+        if not 32 < size < 65536 or size & 0xFF == 0xFE and size >> 8 & 0xFF == 1:
+            return None
+        data = b"".join(self.ask(0xFE, 0x02, *i.to_bytes(4, "little"), echo=0)[:32] for i in range((size + 31) // 32))
+        try:
+            return json.loads(lzma.LZMADecompressor(memlimit=64 << 20).decompress(data[:size], 1 << 20))
+        except (lzma.LZMAError, ValueError):
+            return None
+
+
+def kle_keys(rows):
+    """Keyboard Layout Editor rows, as VIA and Vial definitions write them."""
+    keys, y, r, rx, ry = [], 0.0, 0.0, 0.0, 0.0
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        x, w, h, decal = rx, 1.0, 1.0, False
+        for item in row:
+            if isinstance(item, dict):
+                r = item.get("r", r)
+                if "rx" in item or "ry" in item:
+                    rx, ry = item.get("rx", rx), item.get("ry", ry)
+                    x, y = rx, ry
+                x, y = x + item.get("x", 0), y + item.get("y", 0)
+                w, h, decal = item.get("w", w), item.get("h", h), item.get("d", decal)
+                continue
+            labels = str(item).split("\n") + [""] * 12
+            spot, choice = re.fullmatch(r"(\d+),(\d+)", labels[0]), re.fullmatch(r"(\d+),(\d+)", labels[3])
+            if spot and not decal and not labels[9].startswith("e"):
+                keys.append({"row": int(spot[1]), "col": int(spot[2]), "x": x, "y": y, "w": w, "h": h, "r": r, "rx": rx, "ry": ry,
+                             "option": (int(choice[1]), int(choice[2])) if choice else None})
+            x, w, h, decal = x + w, 1.0, 1.0, False
+        y += 1
+    return keys
+
+
+def option_counts(labels):
+    return [2 if isinstance(l, str) else max(1, len(l) - 1) for l in labels or []]
+
+
+def options_of(value, counts):
+    """The keyboard's layout choices, packed with the last one lowest."""
+    out = []
+    for n in reversed(counts):
+        bits = max(1, (n - 1).bit_length())
+        out.insert(0, value & ((1 << bits) - 1))
+        value >>= bits
+    return out
+
+
+def physical_keys(definition, choices):
+    layouts = definition.get("layouts") or {}
+    if "keymap" in layouts:
+        every = kle_keys(layouts["keymap"])
+        keys = [k for k in every if not k["option"]]
+        for group in sorted({k["option"][0] for k in every if k["option"]}):
+            want = choices[group] if group < len(choices) else 0
+            pick = [k for k in every if k["option"] == (group, want)]
+            base = [k for k in every if k["option"] == (group, 0)]
+            # The alternatives are drawn beside the board: move them onto it.
+            if pick and base and want:
+                dx, dy = (min(k[a] for k in base) - min(k[a] for k in pick) for a in "xy")
+                pick = [{**k, "x": k["x"] + dx, "y": k["y"] + dy} for k in pick]
+            keys += pick
+    else:
+        keys = list(layouts.get("keys") or [])
+        for group, sets in (layouts.get("optionKeys") or {}).items():
+            want = choices[int(group)] if int(group) < len(choices) else 0
+            keys += sets.get(str(want)) or sets.get("0") or []
+        keys = [k for k in keys if not k.get("d") and "row" in k and "ei" not in k]
+    return keys
+
+
+def local_definition(h):
+    want = (h["vid"] << 16) | h["pid"]
+    for path in sorted(VIA_DIR.glob("*.json")):
+        try:
+            d = json.loads(path.read_text())
+            number = d.get("vendorProductId") or (int(str(d["vendorId"]), 16) << 16 | int(str(d["productId"]), 16))
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            continue
+        if number == want and isinstance(d.get("matrix"), dict):
+            return d
+    return None
+
+
+def fetch_definition(h):
+    number = (h["vid"] << 16) | h["pid"]
+    request = urllib.request.Request(f"https://usevia.app/definitions/v3/{number}.json", headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as r:
+            raw = r.read(2 << 20)
+        d = json.loads(raw)
+        d["matrix"]["rows"], d["layouts"]["labels" if "labels" in d["layouts"] else "keys"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Fail("usevia.app has no drawing for this keyboard")
+    d["vendorProductId"] = number
+    save(VIA_DIR / f"{h['vid']:04x}-{h['pid']:04x}.json", d)
+
+
+BASIC = {0x00: "", 0x01: "▽", 0x28: "Enter", 0x29: "Esc", 0x2A: "Bksp", 0x2B: "Tab", 0x2C: "Space", 0x2D: "-", 0x2E: "=", 0x2F: "[",
+         0x30: "]", 0x31: "\\", 0x32: "ISO #", 0x33: ";", 0x34: "'", 0x35: "`", 0x36: ",", 0x37: ".", 0x38: "/", 0x39: "Caps",
+         0x46: "PrtSc", 0x47: "ScrLk", 0x48: "Pause", 0x49: "Ins", 0x4A: "Home", 0x4B: "PgUp", 0x4C: "Del", 0x4D: "End", 0x4E: "PgDn",
+         0x4F: "→", 0x50: "←", 0x51: "↓", 0x52: "↑", 0x53: "Num", 0x54: "KP /", 0x55: "KP *", 0x56: "KP -", 0x57: "KP +", 0x58: "KP ⏎",
+         0x62: "KP 0", 0x63: "KP .", 0x64: "ISO \\", 0x65: "Menu", 0xA5: "Power", 0xA6: "Sleep", 0xA7: "Wake", 0xA8: "Mute", 0xA9: "Vol+",
+         0xAA: "Vol-", 0xAB: "Next", 0xAC: "Prev", 0xAD: "Stop", 0xAE: "Play", 0xBD: "Bri+", 0xBE: "Bri-",
+         0xE0: "Ctrl", 0xE1: "Shift", 0xE2: "Alt", 0xE3: "Super", 0xE4: "RCtrl", 0xE5: "RShift", 0xE6: "AltGr", 0xE7: "RSuper"}
+BASIC.update({0x04 + i: chr(65 + i) for i in range(26)})
+BASIC.update({0x1E + i: "1234567890"[i] for i in range(10)})
+BASIC.update({0x3A + i: "F%d" % (i + 1) for i in range(12)})
+BASIC.update({0x68 + i: "F%d" % (i + 13) for i in range(12)})
+BASIC.update({0x59 + i: "KP %d" % (i + 1) for i in range(9)})
+
+
+def ranges(protocol):
+    """Where layer and tap keys sit: QMK renumbered them after VIA protocol 10."""
+    if protocol >= 11:
+        return {"mt": 0x2000, "TO": 0x5200, "MO": 0x5220, "DF": 0x5240, "TG": 0x5260, "OSL": 0x5280, "TT": 0x52C0}
+    return {"mt": 0x6000, "TO": 0x5000, "MO": 0x5100, "DF": 0x5200, "TG": 0x5300, "OSL": 0x5400, "TT": 0x5800}
+
+
+def name_of(code, protocol):
+    if code in BASIC:
+        return BASIC[code]
+    at = ranges(protocol)
+    tap = BASIC.get(code & 0xFF, "")
+    if at["mt"] <= code < at["mt"] + 0x2000:
+        return mods((code >> 8) & 0x1F) + "/" + tap
+    if 0x4000 <= code < 0x5000:
+        return "L%d/%s" % ((code >> 8) & 0xF, tap)
+    if 0x0100 <= code < 0x2000:
+        return mods(code >> 8) + "+" + tap
+    # Protocol 9 and 10 pack a layer change's options above the number.
+    for kind in ("TO", "MO", "DF", "TG", "OSL", "TT"):
+        if at[kind] <= code < at[kind] + 32:
+            layer = code - at[kind]
+            return "%s %d" % (kind, layer & 0xF if kind == "TO" and protocol < 11 else layer)
+    return "%04X" % code
+
+
+def mods(bits):
+    return "+".join(n for i, n in enumerate(("Ctrl", "Shift", "Alt", "Super")) if bits & (1 << i)) or "Mod"
+
+
+def palette(protocol, layers):
+    at = ranges(protocol)
+    groups = {
+        "letters": list(range(0x04, 0x1E)),
+        "numbers": [*range(0x1E, 0x28), 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x32, 0x64],
+        "keys": [0x29, 0x2B, 0x39, 0x28, 0x2A, 0x2C, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0x65,
+                 0x50, 0x51, 0x52, 0x4F, 0x4A, 0x4D, 0x4B, 0x4E, 0x49, 0x4C, 0x46, 0x47, 0x48],
+        "functions": [*range(0x3A, 0x46), *range(0x68, 0x74)],
+        "numpad": [0x53, *range(0x54, 0x64)],
+        "media": [0xA8, 0xAA, 0xA9, 0xAC, 0xAE, 0xAB, 0xAD, 0xBE, 0xBD, 0xA6],
+        "layers": [0x01, 0x00, *(at["MO"] + i for i in range(1, layers)), *(at["TG"] + i for i in range(1, layers))],
+    }
+    return [{"group": g, "keys": [[c, name_of(c, protocol)] for c in codes]} for g, codes in groups.items()]
+
+
+def definition_for(via):
+    return via.vial_definition() or local_definition(via.h)
+
+
+def keymap(h, layer):
+    via = Via(h)
+    try:
+        d = definition_for(via)
+        head = {"protocol": via.protocol, "layers": via.layers, "layer": layer}
+        if not d:
+            return {**head, "keys": [], "missing": True}
+        if not 0 <= layer < via.layers:
+            raise Fail("no such layer")
+        rows, cols = int(d["matrix"]["rows"]), int(d["matrix"]["cols"])
+        if not (0 < rows <= 64 and 0 < cols <= 64):
+            raise Fail("bad definition")
+        labels = (d.get("layouts") or {}).get("labels")
+        choices = options_of(int.from_bytes(via.ask(0x02, 0x02, echo=2)[2:6], "big"), option_counts(labels)) if labels else []
+        keys = [k for k in physical_keys(d, choices) if k["row"] < rows and k["col"] < cols]
+        codes = via.layer(layer, rows, cols)
+    finally:
+        via.close()
+    left, top = min((k["x"] for k in keys), default=0), min((k["y"] for k in keys), default=0)
+    out = []
+    for k in keys:
+        code = codes[k["row"] * cols + k["col"]]
+        out.append({"id": "%d,%d" % (k["row"], k["col"]), "code": code, "label": name_of(code, via.protocol),
+                    "x": k["x"] - left, "y": k["y"] - top, "w": k.get("w", 1), "h": k.get("h", 1),
+                    "r": k.get("r", 0), "rx": k.get("rx", 0) - left, "ry": k.get("ry", 0) - top})
+    return {**head, "keys": out, "missing": False, "palette": palette(via.protocol, via.layers)}
+
+
+# ---------------------------------------------------------------- everything together
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".%d.tmp" % os.getpid())
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
+
+
+def load_state():
+    try:
+        data = json.loads(STATE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(dev_id, key, value):
+    state = load_state()
+    state.setdefault(dev_id, {})[key] = value
+    save(STATE, state)
+
+
+def kind_of(name):
+    n = name.lower()
+    return "keyboard" if "keyboard" in n or re.search(r"\b(mx keys|craft|k\d{3})\b", n) else "headset" if "headset" in n else "mouse"
+
+
+def kernel_devices():
+    found = []
+    for node in sorted(POWER.glob("*")):
+        if read(node / "scope") != "Device":
+            continue
+        name, maker = read(node / "model_name"), read(node / "manufacturer")
+        logitech = node.name.startswith("hidpp") or maker.lower() == "logitech"
+        capacity = read(node / "capacity")
+        # Some only say how full in words.
+        level = {"Full": 100, "High": 80, "Normal": 55, "Low": 20, "Critical": 5}.get(read(node / "capacity_level"), -1)
+        found.append({"id": "power:" + node.name, "kind": kind_of(name), "name": tidy(name or node.name),
+                      "vendor": "Logitech" if logitech else maker,
+                      "battery": int(capacity) if capacity.isdigit() else level, "rough": not capacity.isdigit(),
+                      "charging": read(node / "status") in ("Charging", "Full"),
+                      "more": logitech and bool(shutil.which("solaar")), "tool": "solaar" if logitech else ""})
+    return found
+
+
+def hid_device(h):
+    base = {"battery": -1, "rough": False, "charging": False, "more": False, "tool": "", "access": True, "name": tidy(h["name"])}
+    if is_via(h):
+        base.update(id="via:" + key_of(h), kind="keyboard", vendor="VIA")
+    else:
+        base.update(id="steel:" + key_of(h), kind="mouse", vendor="SteelSeries", tool="rivalcfg")
+    try:
+        if is_via(h):
+            via = Via(h)
+            via.close()
+            base["more"] = True
+        else:
+            base["battery"], base["charging"] = steel_battery(h)
+            base["more"] = bool(shutil.which("rivalcfg"))
+    except PermissionError:
+        base["access"] = False
+        base["grant"] = key_of(h)
+    except (Fail, OSError):
+        base["error"] = True
+    return base
+
+
+def listing():
+    nodes = [h for h in hidraws() if is_via(h) or h["vid"] == 0x1038 and h["pid"] in STEEL and h["iface"] == STEEL[h["pid"]][0]]
+    with ThreadPoolExecutor(8) as pool:
+        heads, hid = pool.submit(headsets), list(pool.map(hid_device, nodes))
+        devices = kernel_devices() + hid
+        for d in heads.result():
+            battery = d.get("battery") or {}
+            devices.append({"id": headset_id(d), "kind": "headset", "name": tidy(d.get("device", "")), "vendor": d.get("vendor", ""),
+                            "battery": battery.get("level", -1), "rough": False, "charging": battery.get("status") == "BATTERY_CHARGING",
+                            "more": bool(headset_controls(d)), "tool": "headsetcontrol",
+                            "error": d.get("status") not in ("success", "partial")})
+    return {"devices": devices,
+            "tools": {t: bool(shutil.which(t)) for t in ("solaar", "rivalcfg", "headsetcontrol")}}
+
+
+def find_hid(dev_id):
+    want = dev_id.partition(":")[2]
+    for h in hidraws():
+        if key_of(h) == want and (is_via(h) if dev_id.startswith("via:") else h["vid"] == 0x1038):
+            return h
+    raise Fail("not connected")
+
+
+def power_node(dev_id):
+    name = dev_id.partition(":")[2]
+    if not re.fullmatch(r"[\w.:-]+", name) or not (POWER / name).exists():
+        raise Fail("not connected")
+    return POWER / name
+
+
+def details(dev_id):
+    if dev_id.startswith("power:"):
+        return {"controls": solaar_controls(solaar_read(power_node(dev_id))[1])}
+    if dev_id.startswith("steel:"):
+        find_hid(dev_id)
+        return {"controls": rivalcfg_controls(dev_id)}
+    if dev_id.startswith("headset:"):
+        d = next((x for x in headsets() if headset_id(x) == dev_id), None)
+        if not d:
+            raise Fail("not connected")
+        return {"controls": headset_controls(d)}
+    if dev_id.startswith("via:"):
+        via = Via(find_hid(dev_id))
+        try:
+            light = via.light()
+        finally:
+            via.close()
+        return {"controls": [{"key": "light", "type": "range", "min": 0, "max": 255, "value": light[1]}] if light else [], "keymap": True}
+    raise Fail("unknown device")
+
+
+def change(dev_id, key, value):
+    if dev_id.startswith("power:"):
+        name, text = solaar_read(power_node(dev_id))
+        control = next((c for c in solaar_controls(text) if c["key"] == key), None)
+        if not control or control["type"] == "choice" and value not in control["options"] or control["type"] == "toggle" and value not in ("true", "false"):
+            raise Fail("bad value")
+        r = run(["solaar", "config", name, key, value], 15)
+        if r.returncode:
+            raise Fail("Solaar could not change it")
+    elif dev_id.startswith("steel:"):
+        find_hid(dev_id)
+        rivalcfg_set(key, value)
+        remember(dev_id, key, value)
+    elif dev_id.startswith("headset:"):
+        headset_set(dev_id, key, value)
+        remember(dev_id, key, value)
+    elif dev_id.startswith("via:") and key == "light" and value.isdigit() and int(value) < 256:
+        via = Via(find_hid(dev_id))
+        try:
+            via.set_light(int(value))
+        finally:
+            via.close()
+    else:
+        raise Fail("unknown setting")
+    return {}
+
+
+def remap(dev_id, layer, row, col, code):
+    layer, row, col, code = int(layer), int(row), int(col), int(code)
+    via = Via(find_hid(dev_id))
+    try:
+        d = definition_for(via)
+        if not d or not (0 <= layer < via.layers and 0 <= row < int(d["matrix"]["rows"]) and 0 <= col < int(d["matrix"]["cols"])):
+            raise Fail("no such key")
+        before = via.key(layer, row, col)
+        # A key from the list, or what was there before (undo): nothing that
+        # could, say, reset the keyboard into its bootloader.
+        offered = {c for g in palette(via.protocol, via.layers) for c, _ in g["keys"]}
+        undo = load_state().get(dev_id, {}).get("before", {})
+        spot = "%d,%d,%d" % (layer, row, col)
+        if code not in offered and undo.get(spot) != code:
+            raise Fail("not a key this page sets")
+        via.set_key(layer, row, col, code)
+    finally:
+        via.close()
+    remember(dev_id, "before", {**undo, spot: before})
+    return {"before": before, "label": name_of(code, via.protocol)}
+
+
+def main(argv):
+    try:
+        if argv == ["list"]:
+            out = listing()
+        elif len(argv) == 2 and argv[0] == "details":
+            out = details(argv[1])
+        elif len(argv) == 4 and argv[0] == "set":
+            out = change(*argv[1:])
+        elif len(argv) == 3 and argv[0] == "keymap":
+            out = keymap(find_hid(argv[1]), int(argv[2]))
+        elif len(argv) == 6 and argv[0] == "remap":
+            out = remap(*argv[1:])
+        elif len(argv) == 2 and argv[0] == "layout":
+            fetch_definition(find_hid(argv[1]))
+            out = {}
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except PermissionError:
+        out = {"error": "no access"}
+    except Fail as e:
+        out = {"error": str(e)}
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        out = {"error": "could not read the device"}
+    print(json.dumps(out))
+    return 1 if "error" in out else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

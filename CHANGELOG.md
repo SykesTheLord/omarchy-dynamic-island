@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.24.0
+
+Features of [Dynamic Island Plus](https://github.com/ZakariaElkhadir/omarchy-dynamic-island) 2.0.3,
+a fork by Zakaria Elkhadir, brought to the redesigned pages.
+
+- **Omarchy theme** look: a third tile next to Dark and Light (`"appearance": "theme"`) takes the
+  theme's bar color, text, accent and status colors, live, and turns light with light themes.
+- **Connection banners**: Bluetooth devices (with their battery), Wi-Fi, Ethernet and VPN
+  (`peekOnConnection`).
+- **Galaxy Buds** page: batteries, noise control, ambient level, find my earbuds (`galaxyBuds`).
+  Made for GalaxyBudsClient 6.0.0, which reports and sets the noise control mode; 5.2.1 still works
+  through its toggles. Only the modes a model has are offered, and a bud in its case says so.
+- **Bar widget** that keeps the island's place, so the bar's widgets slide aside; it gives the room
+  back while the island is hidden. With it, right-click opens Omarchy's calendar.
+- **Opening and closing**: the album cover flies between the closed island and the record's label;
+  bubbles are drawn into the card, and answer a click in at most 200 ms. The surface keeps one size,
+  so the island is no longer squashed for an instant (with HyprGlass it still shrinks while closed).
+- **Messages** to an agent go key by key to its own terminal window, never to the focused one; what
+  the keyboard layout cannot type is copied instead. Windows of single-process terminals (Ghostty,
+  `foot --server`) are told apart, through tmux too. `wtype` is no longer used.
+- **Agent setup** touches only the island's own hook handlers, keeps changes other programs make at
+  the same moment, and leaves another OpenCode plugin at its path alone.
+- **Private files**: the agent socket needs a verified private runtime directory, and the shelf's
+  list and clips are readable only by you.
+- With six tabs or more the tab bar shows icons only.
+- **Station**: the island no longer offers to replace it with the Islands bar; the card makes room
+  beside the bar's widgets instead (`dynamic-island-bar-setup --beside`). The island lines up with
+  Station's floating bars, the widgets make room for the mini islands too, and the bar is measured
+  right on a monitor that sits below another.
+- **Home Assistant** page through the hass plugin, **System** page (laptop lid, network shares) and
+  **Nothing / CMF earbuds** on the Buds page. IPC `home`, `lid` and `shares`.
+- **Devices** page: batteries and settings of Logitech and SteelSeries mice, keyboards and headsets,
+  and key remapping on VIA and Vial keyboards. **Legion** page through the Legion Control Center
+  plugin. **WireGuard** tunnels on the System page. IPC `devices`, `legion` and `vpn`.
+- A touchpad scrolls the lists inside a page instead of switching pages.
+- Bar setup also moves widgets written as plain names, and `--undo` uses its backup up, so a later
+  undo cannot bring an old layout back.
+- Icons rebuilt from Reicon 2.0.0; CI on actions/checkout 7, actions/setup-python 7, Python 3.15.
+
 ## 1.23.0
 
 - Hide the island at will (#3): the eye button in the open island's tab bar puts it away, leaving

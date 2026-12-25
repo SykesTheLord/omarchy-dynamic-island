@@ -125,6 +125,7 @@ Item {
   Process {
     id: clipboard
     command: ["sh", "-c", `
+      umask 077
       dir="$1"
       # Every wl-paste is time-boxed: a stuck clipboard owner must not hang this.
       types=$(timeout 3 wl-paste --list-types 2>/dev/null) || { echo empty; exit 0; }
@@ -136,9 +137,8 @@ Item {
       if has x-special/gnome-copied-files; then
         echo files; timeout 5 wl-paste -n -t x-special/gnome-copied-files | head -c 65536 | grep '^file://' | head -n 24; exit 0
       fi
-      mkdir -p "$dir"
-      # A private temp file per run (never a fixed, symlinkable name).
-      tmp=$(mktemp "$dir/.paste.XXXXXX") || exit 0
+      mkdir -p "$dir" && [ -O "$dir" ] && chmod 700 "$dir" || { echo empty; exit 0; }
+      tmp=$(mktemp "$dir/.paste.XXXXXX") || { echo empty; exit 0; }
       trap 'rm -f "$tmp"' EXIT
       img=$(printf '%s\n' "$types" | grep -m1 '^image/')
       if [ -n "$img" ]; then
@@ -231,9 +231,18 @@ Item {
     store.setText(JSON.stringify(items))
   }
 
+  // Private: what is on the shelf, and the clips saved on it, are nobody
+  // else's business. Also closes what older versions left readable.
   Process {
     running: true
-    command: ["mkdir", "-p", shelf.stateDir]
+    command: ["sh", "-c", `
+      umask 077
+      mkdir -p "$1" && [ -O "$1" ] && chmod 700 "$1" || exit 1
+      [ -e "$1/shelf.json" ] || : > "$1/shelf.json"
+      chmod 600 "$1/shelf.json"
+      [ -d "$1/clips" ] || exit 0
+      chmod 700 "$1/clips"
+      find "$1/clips" -maxdepth 1 -type f -exec chmod 600 {} +`, "sh", shelf.stateDir]
     onExited: {
       shelf.dirReady = true
       if (shelf.saveQueued) { shelf.saveQueued = false; shelf.save() }

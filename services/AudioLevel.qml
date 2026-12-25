@@ -20,7 +20,7 @@ Item {
   property real beat: 0           // short kick on sudden rises, decays fast
   property real peak: 0.3
 
-  readonly property string configPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/dynamic-island/cava.conf"
+  readonly property string runtime: decodeURIComponent(String(Qt.resolvedUrl("../bin/dynamic-island-runtime")).replace(/^[a-z]+:\/\//, ""))
 
   Process {
     running: true
@@ -33,8 +33,8 @@ Item {
     id: cava
     running: audio.active && audio.wanted && audio.available
     command: ["sh", "-c", `
-      mkdir -p "$(dirname "$1")"
-      cat > "$1" <<'CONF'
+      dir=$("$1") || exit 1
+      cat > "$dir/cava.conf" <<'CONF'
 [general]
 bars = 12
 framerate = 20
@@ -56,7 +56,7 @@ frame_delimiter = 10
 [smoothing]
 noise_reduction = 55
 CONF
-      exec cava -p "$1" 2>/dev/null`, "sh", audio.configPath]
+      exec cava -p "$dir/cava.conf" 2>/dev/null`, "sh", audio.runtime]
     stdout: SplitParser {
       onRead: line => audio.frame(line)
     }

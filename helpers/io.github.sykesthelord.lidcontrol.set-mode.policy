@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+
+  <vendor>Lid Control</vendor>
+
+  <!--
+    Lets the person logged in at the laptop change what closing the lid does
+    without a password, but only through the root-owned helper below, which
+    accepts nothing but one of four fixed mode names and only ever writes one
+    drop-in file under /etc/systemd/logind.conf.d/. Remote and inactive
+    sessions still need an administrator password.
+  -->
+  <action id="io.github.sykesthelord.lidcontrol.set-mode">
+    <description>Change the laptop lid-close action</description>
+    <message>Authentication is required to change what closing the lid does</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/omarchy-lid-control-set</annotate>
+  </action>
+
+</policyconfig>

@@ -104,6 +104,16 @@ Liquid Glass görüntüleri isteğe bağlı [HyprGlass](README.md#real-liquid-gl
   açılıp kapatılabilen **Liquid Glass** seçilir (`appearance` ve `glass`). Dört görünüm: düz siyah,
   koyu dumanlı cam, düz beyaz ve açık şeffaf cam (kapalıyken şeffaf, açıkken yazılar okunsun diye
   biraz daha sütlü; `glassOpacityLight` ile ayarlanır).
+- **Omarchy teması**: Koyu ve Açık'ın yanında üçüncü görünüm; temanın renklerini canlı izler (`"appearance": "theme"`).
+- **Bağlantılar**: Bluetooth, Wi-Fi, Ethernet ve VPN bağlanınca ya da kesilince kısa bir bildirim (`peekOnConnection`).
+- **Nothing ve CMF kulaklıklar**: aynı sayfada pil ve gürültü denetimi (`nothingBuds`).
+- **Home Assistant**: kurulu ve ayarlı [hass](https://github.com/konradk/hass) eklentisiyle favoriler ve odalar (`homeAssistant`).
+- **Aygıtlar**: fare, klavye ve kulaklıkların pili ve ayarları. Logitech (ayarlar için Solaar), SteelSeries (ayarlar için rivalcfg), kulaklıklar (HeadsetControl), VIA/Vial klavyelerde tuş atama (`devices`).
+- **Legion**: Legion Control Center eklentisiyle güç, şarj, klavye ışıkları ve GPU (`legionControl`).
+- **Sistem**: WireGuard tünelleri (`vpn`), kapak kapanınca ne olacağı (`lidControl`), ağ paylaşımları (`networkShares`).
+- **Station**: adanın yeri Station'ın bar'ında açılır, Station değiştirilmez (`dynamic-island-bar-setup --beside`).
+- **Galaxy Buds**: pil, gürültü denetimi, ortam sesi ve kulaklık bulma; GalaxyBudsClient 6.0.0 veya yenisi önerilir (`galaxyBuds`).
+- **Çubukta yer açma**: isteğe bağlı çubuk bileşeni, ada büyüdükçe yanındakileri kaydırır (kurulum: İngilizce README).
 - **Ana sayfa**: saat, tarih ve pil; kurulu her ajan için bir kullanım kartı (logosu ve Claude
   Code'daki gibi iki halka: 5 saat ve haftalık; çalışanlar önce; tıklayınca o ajan açılır) ve *varsayılan* ajan, editör, tarayıcı, dosya yöneticisi ve terminaliniz için kendi
   uygulama ikonlarıyla ızgara şeklinde kısayollar.
@@ -132,7 +142,8 @@ Liquid Glass görüntüleri isteğe bağlı [HyprGlass](README.md#real-liquid-gl
   akış kaydırılabilir (tekerlek ya da sürükleme); en alttayken yeni çıktıyı izler. Köşedeki ok
   akışı büyütür ve çıktıların tamamını kesmeden gösterir.
 - **Mesaj kutusu**: akışın altına yazıp Enter'a basın, mesaj o oturuma gider. tmux içindeyse arka
-  planda doğrudan gönderilir; değilse oturumun kendi terminal penceresi öne alınıp yazılır (`wtype`).
+  planda doğrudan gönderilir; değilse her tuş, öne alınmadan oturumun kendi terminal penceresine
+  gönderilir; klavye düzeninin yazamadığı mesaj (emoji gibi) panoya kopyalanır.
   Pencere tam olarak bulunamazsa hiçbir şey yazılmaz. İzin ya da soru açıkken kapalıdır.
 - **İzinler**: araç, dosya/komut, renkli diff; **İzin ver / Her zaman / Reddet**. Ada, ajanın terminal
   sorusuyla yarışır: hangisinden cevap verirseniz diğeri kapanır.
@@ -201,7 +212,7 @@ Klavye (ada odaktayken): `Esc` kapat/reddet · `Enter`/`Y` izin ver · `A` her z
 ## Gereksinimler
 
 - Omarchy 4 (Quickshell tabanlı `omarchy-shell`) ve Hyprland
-- Omarchy'de zaten var: `python3`, `jq`, `wl-clipboard`, `wtype`, `tmux`, `pw-play`,
+- Omarchy'de zaten var: `python3`, `jq`, `wl-clipboard`, `tmux`, `pw-play`,
   `notify-send`, `xdg-open`, `nautilus`, ImageMagick (`magick`, albüm kapakları için)
 - İsteğe bağlı:
   - [`cava`](https://github.com/karlstav/cava) (`sudo pacman -S cava`): ambiyans ışığı sesle hareket

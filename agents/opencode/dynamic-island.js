@@ -13,7 +13,22 @@ import path from "node:path"
 const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 1000}`
 const SOCK = path.join(runtime, "dynamic-island", "agents.sock")
 
+// The socket sits in a directory only this user can use; anything else is
+// not the island, and gets nothing.
+function islandRunning() {
+  try {
+    const uid = process.getuid()
+    for (const dir of [runtime, path.dirname(SOCK)]) {
+      const st = fs.lstatSync(dir)
+      if (!st.isDirectory() || st.uid !== uid || st.mode & 0o077) return false
+    }
+    const st = fs.lstatSync(SOCK)
+    return st.isSocket() && st.uid === uid
+  } catch { return false }
+}
+
 function send(msg, { waitForReply = false } = {}) {
+  if (!islandRunning()) return Promise.resolve(null)
   return new Promise((resolve) => {
     let buf = ""
     let settled = false

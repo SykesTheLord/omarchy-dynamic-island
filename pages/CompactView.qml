@@ -50,6 +50,7 @@ Page {
       anchors.verticalCenter: parent.verticalCenter
       width: view.lead; height: view.lead
       radius: 7
+      opacity: view.island.artFlying ? 0 : 1
       source: island.music.artUrl
     }
     Equalizer {
@@ -198,6 +199,7 @@ Page {
     }
 
     Row {
+      id: agentText
       anchors.right: parent.right
       anchors.rightMargin: view.edge + 4
       anchors.verticalCenter: parent.verticalCenter

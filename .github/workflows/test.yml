@@ -8,22 +8,28 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Manifest is valid JSON
         run: python -c "import json; m = json.load(open('manifest.json')); assert m['schemaVersion'] == 1 and m['entryPoints']['service']"
       - name: Every QML Text sets a safe textFormat
         run: python tests/check_qml.py
       - name: Every UI string is translated (en, es, ru)
         run: python tests/check_i18n.py
+      - name: Agent setup keeps other hooks, plugins and permissions
+        run: python tests/check_setup.py
+      - name: Lid, bar and earbud helpers behave
+        run: python tests/check_helpers.py
+      - name: Mice, keyboards, headsets and VPN behave
+        run: python tests/check_devices.py
       - name: Helper scripts compile
-        run: python -m py_compile bin/dynamic-island-hook bin/dynamic-island-agent-setup bin/dynamic-island-transcript bin/dynamic-island-scan
+        run: python -m py_compile bin/dynamic-island-keys bin/dynamic-island-nothing bin/dynamic-island-vpn bin/dynamic-island-devices bin/dynamic-island-hook bin/dynamic-island-agent-setup bin/dynamic-island-transcript bin/dynamic-island-scan
       - name: Compiled shader is present
         run: test -s shaders/liquid.frag.qsb
       - name: Shell scripts parse
         run: |
-          for f in bin/dynamic-island-focus bin/dynamic-island-send bin/dynamic-island-bar-setup bin/dynamic-island-claude-setup bin/dynamic-island-glass bin/dynamic-island-hyprglass bin/dynamic-island-art; do
+          for f in bin/dynamic-island-focus bin/dynamic-island-send bin/dynamic-island-bar-setup bin/dynamic-island-claude-setup bin/dynamic-island-glass bin/dynamic-island-hyprglass bin/dynamic-island-art bin/dynamic-island-runtime bin/dynamic-island-lid helpers/install-helper.sh helpers/install-device-access.sh helpers/omarchy-lid-control-set; do
             if head -1 "$f" | grep -q bash; then bash -n "$f"; else sh -n "$f"; fi
           done

@@ -35,6 +35,12 @@ Page {
     music.seek(heldFraction * music.length)
   }
 
+  // Where the record's label rests on this page (without the entrance's
+  // offset) and how far it has turned: the album cover flies there from the
+  // closed island (ArtFlight) and the label takes over when it lands.
+  readonly property rect cover: Qt.rect(deck.x + deck.c.x - label.width / 2, deck.y + deck.c.y - label.height / 2, label.width, label.height)
+  readonly property real coverAngle: record.angle
+
   // ================================================================ turntable
   Item {
     id: deck
@@ -109,9 +115,11 @@ Page {
           width: deck.rr * 0.86; height: width
           radius: width / 2
           source: music.artUrl
+          opacity: page.island.artFlying ? 0 : 1
         }
         // A mark on the label, so the spin can be seen on plain artwork.
         Rectangle {
+          opacity: label.opacity
           x: parent.width / 2 - 1.5
           y: parent.height / 2 - label.height / 2 + 5
           width: 3; height: 9; radius: 1.5

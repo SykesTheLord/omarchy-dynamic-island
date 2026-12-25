@@ -23,7 +23,6 @@ Item {
   readonly property bool shown: activity !== "" && island.mode === "compact" && !island.fullscreenHidden && !island.tuckedAway && island.introDone
   property string kind: ""                       // keep content while hiding
   onActivityChanged: if (activity !== "") kind = activity
-  Component.onCompleted: if (activity !== "") kind = activity
 
   readonly property int gap: 7
   // The bubble's resting place is fixed by the *compact* island, not the
@@ -39,7 +38,29 @@ Item {
   y: Math.round(island.topY + (island.compactH - height) / 2)
   x: tucked ? restX - side * width * 0.9 : restX
   scale: shown ? 1 : (tucked ? 0.3 : 0.85)
-  opacity: shown ? 1 : 0
+  // 0 gone … 1 resting. Opening the island pulls the bubble into the growing
+  // card at once; closing, it comes back out once the card has shrunk past it.
+  property real presence: 0
+  opacity: presence
+  transform: Translate { x: bubble.tucked ? 0 : -bubble.side * bubble.width * 0.55 * (1 - bubble.presence) }
+  readonly property int artSize: body.inner
+  readonly property real artRotation: record.rotation
+  onShownChanged: arrive()
+  Component.onCompleted: { if (activity !== "") kind = activity; arrive() }
+  function arrive() {
+    presenceAnim.stop()
+    presenceWait.duration = shown && presence < 0.01 && activity === lastActivity ? Theme.ms(150) : 0
+    presenceMove.to = shown ? 1 : 0
+    presenceMove.duration = Theme.ms(shown ? 220 : activity === "" ? 180 : 90)
+    if (activity !== "") lastActivity = activity
+    presenceAnim.start()
+  }
+  property string lastActivity: ""
+  SequentialAnimation {
+    id: presenceAnim
+    PauseAnimation { id: presenceWait }
+    NumberAnimation { id: presenceMove; target: bubble; property: "presence"; easing.type: Easing.OutCubic }
+  }
   // Under the island so it slides out from its edge; with glass on, above
   // it: the island's glass is painted in the stage, over anything below,
   // and would dim the bubble's icon.
@@ -57,7 +78,6 @@ Item {
     enabled: !Theme.reduceMotion
     SpringAnimation { spring: 3.8; damping: 0.32; epsilon: 0.005 }
   }
-  Behavior on opacity { NumberAnimation { duration: Theme.ms(180) } }
 
   function label() {
     var i = island
@@ -119,7 +139,9 @@ Item {
     readonly property int inner: Math.round(bubble.width * 0.62)
 
     Art {
+      id: record
       visible: bubble.kind === "music"
+      opacity: bubble.island.artFlying ? 0 : 1
       anchors.centerIn: parent
       width: body.inner; height: width
       radius: width / 2
@@ -235,12 +257,12 @@ Item {
     SpringAnimation { target: bubble; property: "pop"; to: 1; spring: 5; damping: 0.28; epsilon: 0.005 }
   }
 
-  // A single click waits out the system's double-click interval, so a
-  // double-click (however slow, within that interval) never also opens the
-  // page underneath.
+  // A single click waits briefly for a second one, so a double-click never
+  // also opens the page underneath. Shorter than the system's interval: the
+  // full wait makes every click feel late.
   Timer {
     id: singleClick
-    interval: Qt.styleHints.mouseDoubleClickInterval + 30
+    interval: Math.min(200, Qt.styleHints.mouseDoubleClickInterval)
     onTriggered: bubble.activate()
   }
 

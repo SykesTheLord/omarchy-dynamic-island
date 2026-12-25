@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""WireGuard tunnels for the island's System page.
+
+  status      every tunnel, as JSON
+  up ID       bring one up        (ID as status gives it)
+  down ID     take one down
+
+Three kinds: *.conf profiles in ~/.config/omarchy/vpn/profiles (the VPN
+plugin's folder) through wg-quick, WireGuard connections in NetworkManager,
+and interfaces something else brought up, which are only shown. No key is ever
+read out: of a profile only Endpoint, AllowedIPs and the names of its settings
+are looked at.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+PROFILES = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "omarchy/vpn/profiles"
+NET = Path(os.environ.get("DYNAMIC_ISLAND_NET", "/sys/class/net"))
+# wg-quick names the interface after the file, by its own rule.
+NAME = re.compile(r"^[a-zA-Z0-9_=+.-]{1,15}$")
+
+
+def interfaces():
+    up = {}
+    for link in NET.glob("*"):
+        try:
+            if "DEVTYPE=wireguard" not in (link / "uevent").read_text().split("\n"):
+                continue
+            up[link.name] = [int((link / "statistics" / f).read_text()) for f in ("rx_bytes", "tx_bytes")]
+        except (OSError, ValueError):
+            pass
+    return up
+
+
+def profile(path):
+    """What the page needs to know of a wg-quick profile, and why it can't run."""
+    info = {"endpoint": "", "full": False, "blocked": "" if NAME.match(path.stem) else "name"}
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return {**info, "blocked": "unreadable"}
+    for line in text.splitlines():
+        key, _, value = line.split("#")[0].partition("=")
+        key, value = key.strip().lower(), value.strip()
+        if key == "endpoint" and not info["endpoint"]:
+            info["endpoint"] = value[:80]
+        elif key == "allowedips":
+            nets = {n.strip() for n in value.split(",")}
+            info["full"] |= bool(nets & {"0.0.0.0/0", "::/0", "0.0.0.0/1"})
+        elif key in ("preup", "postup", "predown", "postdown"):
+            # Commands that would run as root.
+            info["blocked"] = "hooks"
+    return info
+
+
+def networkmanager():
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "UUID,TYPE,ACTIVE,DEVICE,FILENAME,NAME", "connection", "show"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in out.splitlines():
+        f = [re.sub(r"\\(.)", r"\1", x) for x in re.split(r"(?<!\\):", line, maxsplit=5)]
+        # Interfaces NetworkManager merely noticed live under /run.
+        if len(f) == 6 and f[1] == "wireguard" and not f[4].startswith("/run/"):
+            found.append({"uuid": f[0], "active": f[2] == "yes", "device": f[3], "name": f[5]})
+    return found
+
+
+def status():
+    up, seen, tunnels = interfaces(), set(), []
+    for path in sorted(PROFILES.glob("*.conf"), key=lambda p: p.name.lower()):
+        rx, tx = up.get(path.stem, (0, 0))
+        seen.add(path.stem)
+        tunnels.append({"id": "conf:" + path.stem, "name": path.stem, "kind": "profile", "active": path.stem in up,
+                        "rx": rx, "tx": tx, **profile(path)})
+    for c in networkmanager():
+        rx, tx = up.get(c["device"], (0, 0))
+        seen.add(c["device"])
+        tunnels.append({"id": "nm:" + c["uuid"], "name": c["name"], "kind": "networkmanager", "active": c["active"],
+                        "rx": rx, "tx": tx, "endpoint": "", "full": False, "blocked": ""})
+    for name in sorted(set(up) - seen):
+        tunnels.append({"id": "if:" + name, "name": name, "kind": "other", "active": True,
+                        "rx": up[name][0], "tx": up[name][1], "endpoint": "", "full": False, "blocked": ""})
+    return tunnels
+
+
+def fail(why):
+    print(why, file=sys.stderr)
+    return 1
+
+
+def as_root(argv):
+    """Quietly where sudo lets wg-quick through, else Omarchy's password dialog."""
+    r = subprocess.run(["sudo", "-n", *argv], capture_output=True, text=True)
+    if r.returncode and r.stderr.startswith("sudo:"):
+        r = subprocess.run(["pkexec", *argv], capture_output=True, text=True)
+        if r.returncode in (126, 127):
+            return fail("cancelled")
+    if r.returncode:
+        lines = [x for x in r.stderr.splitlines() if x.strip() and not x.startswith("[#]")]
+        return fail((lines[-1] if lines else "wg-quick failed")[:160])
+    return 0
+
+
+def switch(tunnel_id, on):
+    tunnels = status()
+    t = next((x for x in tunnels if x["id"] == tunnel_id), None)
+    if not t or t["kind"] == "other":
+        return fail("unknown tunnel")
+    if t["active"] == on:
+        return 0
+    if t["kind"] == "networkmanager":
+        try:
+            r = subprocess.run(["nmcli", "--wait", "20", "connection", "up" if on else "down", "uuid", tunnel_id[3:]],
+                               capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return fail("NetworkManager did not answer")
+        return 0 if r.returncode == 0 else fail(r.stderr.strip()[:160] or "nmcli failed")
+    path = str(PROFILES / (t["name"] + ".conf"))
+    if not on:
+        return as_root(["wg-quick", "down", path])
+    if t["blocked"]:
+        return fail(t["blocked"])
+    # Two tunnels that both take all traffic would nest: the new one replaces
+    # the old, behind one password.
+    old = next((x for x in tunnels if x["kind"] == "profile" and x["active"] and x["full"]), None) if t["full"] else None
+    if old:
+        return as_root(["sh", "-c", 'wg-quick down "$1" && exec wg-quick up "$2"', "sh",
+                        str(PROFILES / (old["name"] + ".conf")), path])
+    return as_root(["wg-quick", "up", path])
+
+
+def main(argv):
+    if argv == ["status"]:
+        print(json.dumps({"tunnels": status(), "folder": str(PROFILES)}))
+        return 0
+    if len(argv) == 2 and argv[0] in ("up", "down"):
+        return switch(argv[1], argv[0] == "up")
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

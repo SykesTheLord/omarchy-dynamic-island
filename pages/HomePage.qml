@@ -421,7 +421,7 @@ Page {
                 onClicked: { page.langOpen = false; page.screenOpen = false; page.themeOpen = !page.themeOpen }
               }
               Accessible.role: Accessible.ComboBox
-              Accessible.name: I18n.t("Tema") + ": " + (island.lightMode ? I18n.tc("Açık|appearance") : I18n.t("Koyu")) + (island.glassOn ? ", Liquid Glass" : "")
+              Accessible.name: I18n.t("Tema") + ": " + (island.themed ? I18n.t("Omarchy teması") : island.lightMode ? I18n.tc("Açık|appearance") : I18n.t("Koyu")) + (island.glassOn ? ", Liquid Glass" : "")
               Accessible.onPressAction: page.themeOpen = !page.themeOpen
             }
           }
@@ -490,13 +490,13 @@ GlassSheen {}
         spacing: 1
         Label {
           width: parent.width
-          text: island.onIslandsBar ? I18n.t("Bar'ın ortası dolu") : I18n.t("Önerilen: Islands bar")
+          text: island.onIslandsBar ? I18n.t("Bar'ın ortası dolu") : island.onStation ? I18n.t("Bar'da adaya yer aç") : I18n.t("Önerilen: Islands bar")
           font.pixelSize: 13
           strong: true
         }
         Label {
           width: parent.width
-          text: island.onIslandsBar ? I18n.t("Öğeler sağa taşınır, geri alınabilir") : I18n.t("Ada onunla tasarlandı, geri alınabilir")
+          text: island.onIslandsBar ? I18n.t("Öğeler sağa taşınır, geri alınabilir") : island.onStation ? I18n.t("Öğeler adanın yanına geçer, geri alınabilir") : I18n.t("Ada onunla tasarlandı, geri alınabilir")
           font.pixelSize: 12
           color: Theme.secondary
         }
@@ -509,11 +509,11 @@ GlassSheen {}
         spacing: 6
         IslandButton {
           size: 34
-          text: island.onIslandsBar ? I18n.t("Yer aç") : I18n.t("Kur")
+          text: island.onIslandsBar || island.onStation ? I18n.t("Yer aç") : I18n.t("Kur")
           fontSize: 13
           prominent: true
           tint: Theme.blue
-          accessibleName: island.onIslandsBar ? I18n.t("Bar'ın ortasındaki öğeleri sağa taşı") : I18n.t("Islands bar'ı kur ve bar'ın ortasını boşalt")
+          accessibleName: island.onIslandsBar ? I18n.t("Bar'ın ortasındaki öğeleri sağa taşı") : island.onStation ? I18n.t("Bar'ın ortasındaki öğeleri adanın yanına taşı") : I18n.t("Islands bar'ı kur ve bar'ın ortasını boşalt")
           onClicked: island.makeRoomInBar()
         }
         IslandButton {
@@ -812,6 +812,7 @@ GlassSheen {}
     id: themePop
     z: 10
     open: page.themeOpen
+    width: 300
     title: I18n.t("Görünüm")
     readonly property real at: page.buttonCenterY(themeButton)
     x: page.popoverRight() - width
@@ -822,21 +823,25 @@ GlassSheen {}
       width: parent.width
       spacing: 10
 
-      // Dark and light as two little previews of the island, side by side.
+      // Dark, light and the Omarchy theme's colors as little previews of the
+      // island, side by side.
       Row {
         x: 4
         spacing: 8
         Repeater {
           model: [
-            { mode: "dark", name: I18n.t("Koyu") },
-            { mode: "light", name: I18n.tc("Açık|appearance") }
+            { mode: "dark", name: I18n.t("Koyu"), title: I18n.t("Koyu") },
+            { mode: "light", name: I18n.tc("Açık|appearance"), title: I18n.tc("Açık|appearance") },
+            { mode: "theme", name: I18n.t("Omarchy teması"), title: "Omarchy" }
           ]
           delegate: Item {
             id: tile
             required property var modelData
+            readonly property bool themed: modelData.mode === "theme"
             readonly property bool light: modelData.mode === "light"
-            readonly property bool current: light === island.lightMode
-            width: (themePop.width - 16 - 8 - 8) / 2
+            readonly property bool current: modelData.mode === island.appearance
+            readonly property color ink: themed ? Theme.themeInk : light ? "#1d1d1f" : "#ffffff"
+            width: (themePop.width - 16 - 8 - 16) / 3
             height: preview.height + 26
             scale: tileMouse.pressed ? 0.96 : 1
             Behavior on scale {
@@ -848,7 +853,7 @@ GlassSheen {}
               width: parent.width
               height: 58
               radius: 14
-              color: tile.light ? "#f2f2f7" : "#1c1c1e"
+              color: tile.themed ? Theme.mix(island.themeBase, Theme.themeAccent, 0.18) : tile.light ? "#f2f2f7" : "#1c1c1e"
               border.width: tile.current ? 2 : 1
               border.color: tile.current ? Theme.blue : Theme.edge
               Behavior on border.color { ColorAnimation { duration: Theme.ms(140) } }
@@ -858,22 +863,23 @@ GlassSheen {}
                 width: parent.width - 22
                 height: parent.height - 18
                 radius: 10
-                color: tile.light ? "#ffffff" : "#000000"
+                color: tile.themed ? island.themeBase : tile.light ? "#ffffff" : "#000000"
                 border.width: 1
-                border.color: tile.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.12)
+                border.color: tile.themed ? Qt.rgba(Theme.themeAccent.r, Theme.themeAccent.g, Theme.themeAccent.b, 0.5)
+                  : tile.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.12)
                 Column {
                   anchors.verticalCenter: parent.verticalCenter
                   x: 8
                   spacing: 5
-                  Rectangle { width: 30; height: 5; radius: 2.5; color: tile.light ? "#1d1d1f" : "#ffffff" }
-                  Rectangle { width: 46; height: 4; radius: 2; color: tile.light ? Qt.rgba(0, 0, 0, 0.25) : Qt.rgba(1, 1, 1, 0.3) }
+                  Rectangle { width: 30; height: 5; radius: 2.5; color: tile.themed ? Theme.themeAccent : tile.ink }
+                  Rectangle { width: 46; height: 4; radius: 2; color: Qt.rgba(tile.ink.r, tile.ink.g, tile.ink.b, tile.light ? 0.25 : 0.3) }
                 }
               }
             }
             Label {
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
-              text: tile.modelData.name
+              text: tile.modelData.title
               font.pixelSize: 12
               strong: tile.current
               color: tile.current ? Theme.fg : Theme.secondary

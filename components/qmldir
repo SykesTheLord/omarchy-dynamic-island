@@ -1,11 +1,13 @@
 module components
 singleton Theme 1.0 Theme.qml
+singleton BarRoom 1.0 BarRoom.qml
 IslandButton 1.0 IslandButton.qml
 AgentSpinner 1.0 AgentSpinner.qml
 Equalizer 1.0 Equalizer.qml
 ProgressRing 1.0 ProgressRing.qml
 Page 1.0 Page.qml
 Art 1.0 Art.qml
+ArtFlight 1.0 ArtFlight.qml
 singleton ArtCache 1.0 ArtCache.qml
 Label 1.0 Label.qml
 Icon 1.0 Icon.qml
@@ -17,3 +19,10 @@ ShimmerText 1.0 ShimmerText.qml
 singleton I18n 1.0 I18n.qml
 VolumeWheel 1.0 VolumeWheel.qml
 Reveal 1.0 Reveal.qml
+Segments 1.0 Segments.qml
+Switch 1.0 Switch.qml
+ValueSlider 1.0 ValueSlider.qml
+Chip 1.0 Chip.qml
+ListWheel 1.0 ListWheel.qml
+Swatches 1.0 Swatches.qml
+KeyGrid 1.0 KeyGrid.qml

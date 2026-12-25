@@ -17,11 +17,17 @@ Page {
     // several → only their marks (two, then "…"); none → "AI".
     agent:  { icon: "sparkles", name: island.runningAgents.length === 1 ? island.profile(island.runningAgents[0]).name : "AI" },
     timer:  { icon: "timer",  name: I18n.t("Sayaç") },   // short; the full name is in `names`
-    shelf:  { icon: "shelf",  name: I18n.t("Raf") }
+    shelf:  { icon: "shelf",  name: I18n.t("Raf") },
+    buds:   { icon: "headphones", name: "Buds" },
+    hass:   { icon: "house",  name: I18n.t("Ev") },
+    devices: { icon: "devices", name: I18n.t("Aygıtlar") },
+    legion: { icon: "gauge", name: "Legion" },
+    system: { icon: "sliders", name: I18n.t("Sistem") }
   })
   readonly property var names: ({ home: I18n.t("Ana sayfa"), music: I18n.t("Müzik"),
     agent: "AI" + (island.runningAgents.length ? ": " + island.runningAgents.map(id => island.profile(id).product).join(", ") : ""),
-    timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf") })
+    timer: I18n.t("Zamanlayıcı"), shelf: I18n.t("Raf"), buds: island.buds ? island.buds.displayName : "Galaxy Buds",
+    hass: "Home Assistant", devices: I18n.t("Aygıtlar"), legion: "Legion", system: I18n.t("Sistem") })
 
   // The end cap: its own pill holding hide, restart and close.
   readonly property int closeSize: 34
@@ -255,8 +261,10 @@ Page {
       readonly property real room: strip.segment - 14
       TextMetrics { id: wide; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold; text: tab.info.name }
       readonly property int fontSize: 25 + wide.advanceWidth <= room ? 13 : 12
-      // The AI tab always keeps the running agent's mark; its name gives way.
-      readonly property bool showIcon: key === "agent" || room >= 25 + 18
+      // Six tabs or more: a letter and an ellipsis say nothing, so only the
+      // icons are left.
+      readonly property bool showIcon: true
+      readonly property bool iconOnly: room < 48
       // Several agents running: their marks side by side, no name.
       readonly property bool marksOnly: key === "agent" && island.runningAgents.length > 1
       Row {
@@ -285,7 +293,7 @@ Page {
       Item {
         visible: !tab.marksOnly
         anchors.centerIn: parent
-        width: (tab.showIcon ? 25 : 0) + label.width
+        width: tab.iconOnly ? 18 : (tab.showIcon ? 25 : 0) + label.width
         height: 18
         Icon {
           visible: tab.showIcon
@@ -299,6 +307,7 @@ Page {
         }
         Label {
           id: label
+          visible: !tab.iconOnly
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(implicitWidth, tab.room - (tab.showIcon ? 25 : 0))

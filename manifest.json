@@ -2,15 +2,24 @@
   "schemaVersion": 1,
   "id": "io.github.ofa14-prog.dynamic-island",
   "name": "Dynamic Island",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "author": "Ömer Faruk Altıntaş",
   "license": "MIT",
-  "description": "An Apple-style Dynamic Island in the middle of the Omarchy bar: spring animations, now playing, timers, screen recording, a file shelf, launch shortcuts, and live coding-agent sessions (Claude Code, Codex, Antigravity CLI, OpenCode) with permission approve/deny right from the island.",
+  "description": "An Apple-style Dynamic Island in the middle of the Omarchy bar, in its own look or your theme's: spring animations, now playing, timers, screen recording, a file shelf, launch shortcuts, Bluetooth and network banners, Galaxy Buds and Nothing earbud controls, Home Assistant, mice, keyboards and headsets, VIA key remapping, Lenovo Legion controls, WireGuard, the laptop lid, network shares, and live coding-agent sessions (Claude Code, Codex, Antigravity CLI, OpenCode) with permission approve/deny right from the island.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "entryPoints": {
-    "service": "Island.qml"
+    "service": "Island.qml",
+    "barWidget": "BarGap.qml"
+  },
+  "barWidget": {
+    "displayName": "Dynamic Island space",
+    "description": "Keeps the middle of the bar free for the island; the widgets beside it slide as it grows.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "center"
   },
   "icon": "assets/icon.svg",
   "preview": "preview.png",

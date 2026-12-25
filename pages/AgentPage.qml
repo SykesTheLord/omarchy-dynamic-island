@@ -886,6 +886,7 @@ GlassSheen {}
         Component.onCompleted: positionViewAtEnd()
         WheelHandler {
           // Wheel scrolls the feed by lines, not the island.
+          acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
           onWheel: event => {
             feedList.contentY = Math.max(0, Math.min(feedList.contentHeight - feedList.height,
               feedList.contentY - event.angleDelta.y / 120 * 51))

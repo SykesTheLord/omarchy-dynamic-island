@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Widgets
 import Quickshell.Services.UPower
+import qs.Commons as Omarchy
 import "components"
 import "services"
 import "pages"
@@ -91,13 +92,23 @@ Item {
     compactHeight: "auto",
     topOffset: "auto",
     expandedWidth: 500,
-    appearance: "dark",     // dark | light
+    appearance: "dark",     // dark | light | theme (follow the Omarchy theme)
     color: "#000000",       // island color, dark appearance
     lightColor: "#ffffff",  // island color, light appearance
     glassOpacityLight: 0.26, // how milky the light glass is (0..1; low = clear)
     screen: "",
     peekOnTrackChange: true,
     peekOnAgentDone: true,
+    galaxyBuds: true,       // Buds page while Galaxy Buds are connected (needs GalaxyBudsClient)
+    nothingBuds: true,      // Buds page while Nothing or CMF earbuds are connected
+    nothingChannel: 15,     // their RFCOMM channel
+    homeAssistant: true,    // Home Assistant page (needs the "hass" plugin, set up)
+    networkShares: true,    // network shares on the System page (needs omarchy-share-discovery)
+    lidControl: true,       // what closing the lid does, on the System page (laptops)
+    vpn: true,              // WireGuard tunnels on the System page
+    devices: true,          // Devices page: Logitech, SteelSeries, headsets, VIA keyboards
+    legionControl: true,    // Legion page (needs the Legion Control Center plugin)
+    peekOnConnection: true, // Bluetooth devices, Wi-Fi, Ethernet and VPN coming and going
     autoExpandPermission: true,
     hideOnFullscreen: true,
     miniIslands: true,      // a small island on every other screen (time, music, timer, notifications)
@@ -148,9 +159,22 @@ Item {
     userConfig = next
     configFile.setText(JSON.stringify(next, null, 2) + "\n")
   }
-  readonly property bool lightMode: cfg("appearance") === "light"
+  readonly property string appearance: ["light", "theme"].indexOf(cfg("appearance")) !== -1 ? cfg("appearance") : "dark"
+  readonly property bool themed: appearance === "theme"
+  // Followed live: switching the Omarchy theme recolors the island, and a
+  // light theme gets the light island. A shade off the bar, so the island
+  // still reads as an island on it.
+  readonly property color themeBase: Omarchy.Color.bar.background
+  readonly property bool lightMode: appearance === "light"
+    || (themed && Theme.luminance(themeBase) > 0.4)
+  readonly property color themeBg: Theme.mix(themeBase, Qt.rgba(0, 0, 0, 1), lightMode ? 0.05 : 0.14)
+  Binding { target: Theme; property: "themed"; value: island.themed }
+  Binding { target: Theme; property: "themeInk"; value: Omarchy.Color.bar.text }
+  Binding { target: Theme; property: "themeAccent"; value: Omarchy.Color.accent }
+  Binding { target: Theme; property: "themeUrgent"; value: Omarchy.Color.urgent }
+  Binding { target: Theme; property: "themeWarning"; value: Omarchy.Color.warning }
   Binding { target: Theme; property: "light"; value: island.lightMode }
-  Binding { target: Theme; property: "bg"; value: island.lightMode ? island.cfg("lightColor") : island.cfg("color") }
+  Binding { target: Theme; property: "bg"; value: island.themed ? island.themeBg : island.lightMode ? island.cfg("lightColor") : island.cfg("color") }
   Binding { target: Theme; property: "glass"; value: island.glassOn }
 
   // Text follows the Omarchy system font (omarchy font set …).
@@ -287,6 +311,8 @@ Item {
     // Near-white brand colors (Codex, OpenCode…) vanish on a white island:
     // in light mode they turn near-black.
     if (Theme.light && out.color.hslLightness > 0.82) { out.color = "#1d1d1f"; out.glow = "#6e6e73" }
+    // Themed light islands: deepen the brand color just enough to read as text.
+    else if (Theme.themed && Theme.light) out.color = Theme.readable(out.color, 4)
     return out
   }
   // White marks (OpenAI, OpenCode, Antigravity…) have a near-black twin
@@ -314,23 +340,31 @@ Item {
   // backed up, `--undo` restores). Nothing moves until that button is pressed.
   // It is designed with the Islands bar (lobo.islands); on another bar the
   // same card offers that setup ("--recommended"), which the user can undo.
+  // Station (yakumy.station) runs the monitors and workspaces as well as the
+  // bar, so it is never swapped out: there the card puts the island's own
+  // widget in the middle and the others beside it ("--beside").
+  // The island's own bar widget (BarGap.qml) is not in the way: it is what
+  // makes room, so it does not count, and the card stays away while it is there.
   property int barCenterCount: 0
+  property bool barGap: false
   property string activeBar: ""
   readonly property bool onIslandsBar: activeBar === "lobo.islands"
-  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0)
+  readonly property bool onStation: activeBar === "yakumy.station"
+  readonly property bool barHint: activeBar !== "" && (!onIslandsBar || barCenterCount > 0) && !(barGap && barCenterCount === 0)
     && cfg("barHintDismissed") !== true
   Process {
     id: barCenterProbe
     running: true
     command: ["sh", "-c",
       "f=\"$HOME/.config/omarchy/shell.json\"; [ -f \"$f\" ] || f=\"${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json\"; " +
-      "printf '%s\\n' \"$(jq -r '.bar.layout.center | length' \"$f\" 2>/dev/null)\"; " +
+      "jq -r '[.bar.layout.center[]? | .id? // .] | (map(select(. != \"io.github.ofa14-prog.dynamic-island\")) | length), any(. == \"io.github.ofa14-prog.dynamic-island\")' \"$f\" 2>/dev/null || printf '0\\nfalse\\n'; " +
       "omarchy plugin list --json 2>/dev/null | jq -r '[.[] | select(.enabled and ((.kinds // []) | index(\"bar\")))][0].id // \"\"' | head -c 256"]
     stdout: StdioCollector {
       onStreamFinished: {
         var lines = text.split("\n")
         island.barCenterCount = parseInt(lines[0]) || 0
-        island.activeBar = (lines[1] || "").trim()
+        island.barGap = (lines[1] || "").trim() === "true"
+        island.activeBar = (lines[2] || "").trim()
       }
     }
   }
@@ -340,7 +374,7 @@ Item {
   }
   function makeRoomInBar() {
     if (barSetup.running) return
-    barSetup.command = [pluginDir + "/bin/dynamic-island-bar-setup"].concat(onIslandsBar ? [] : ["--recommended"])
+    barSetup.command = [pluginDir + "/bin/dynamic-island-bar-setup"].concat(onIslandsBar ? [] : [onStation ? "--beside" : "--recommended"])
     barSetup.running = true
   }
 
@@ -663,10 +697,12 @@ Item {
 
   Connections {
     target: agentsSvc
-    function onMessageSent(sessionId, ok) {
+    function onInstallFailed(message) { island.peek("terminal", I18n.t("Bağlanamadı"), message, Theme.red, 4000) }
+    function onMessageSent(sessionId, result) {
       var s = agentsSvc.sessions[sessionId]
       var name = s ? (s.project || island.profile(s.agent).name) : ""
-      if (ok) island.peek("agent:" + (s ? s.agent : island.agentId), I18n.t("Mesaj gönderildi"), name, Theme.green, 1500)
+      if (result === "sent") island.peek("agent:" + (s ? s.agent : island.agentId), I18n.t("Mesaj gönderildi"), name, Theme.green, 1500)
+      else if (result === "copied") island.peek("terminal", I18n.t("Mesaj kopyalandı"), I18n.t("Göndermek için terminale yapıştır"), Theme.orange, 3200)
       else island.peek("terminal", I18n.t("Gönderilemedi"), I18n.t("Oturumun terminal penceresi bulunamadı"), Theme.red, 2600)
     }
   }
@@ -730,6 +766,22 @@ Item {
     }
   }
   Component.onCompleted: lastOnBattery = UPower.onBattery
+
+  // Bluetooth devices and networks coming and going.
+  ConnectionService {
+    enabled: island.cfg("peekOnConnection") !== false
+    onChanged: (kind, name, connected, battery) => {
+      var status = connected ? I18n.t("Bağlandı") : I18n.t("Bağlantı kesildi")
+      var tint = !connected ? Theme.secondary : kind === "ethernet" || kind === "vpn" ? Theme.green : Theme.blue
+      var icon = kind === "wifi" && !connected ? "wifi-off" : kind === "ethernet" ? "globe" : kind === "vpn" ? "shield" : kind
+      // A wired profile's name ("Wired connection 1") says nothing.
+      var title = kind === "ethernet" ? "Ethernet" : kind === "vpn" ? "VPN" : name || (kind === "wifi" ? "Wi-Fi" : "Bluetooth")
+      if (kind === "vpn") vpnSvc.refresh()
+      if (kind === "vpn") status = name + " · " + status
+      island.peek(icon, title, status + (battery >= 0 ? " · " + battery + "%" : ""), tint, 2600,
+        connected && kind === "headphones" && ((/buds/i.test(name) && budsService.installed) || nothingBuds.linked) ? "buds" : kind === "vpn" ? "system" : "")
+    }
+  }
 
   // ================================================================ clock
 
@@ -825,12 +877,71 @@ Item {
   property bool composing: false       // a message is being typed on the agent page
   readonly property bool locked: (page === "permission" && agents.pending.length > 0) || (page === "timer" && timer.ringing) || dragHover || composing
 
+  // Galaxy Buds, through GalaxyBudsClient when it is installed, or Nothing
+  // and CMF earbuds. Whichever pair is there has the Buds page.
+  readonly property var buds: nothingBuds.available && !budsService.available ? nothingBuds : budsService
+  BudsService { id: budsService; enabled: island.cfg("galaxyBuds") !== false }
+  NothingBuds {
+    id: nothingBuds
+    enabled: island.cfg("nothingBuds") !== false
+    channel: { var c = Number(island.cfg("nothingChannel")); return c >= 1 && c <= 30 ? Math.round(c) : 15 }
+    script: island.pluginDir + "/bin/dynamic-island-nothing"
+    watching: island.mode === "expanded" && island.page === "buds"
+  }
+
+  readonly property alias hass: hassSvc
+  HomeAssistant {
+    id: hassSvc
+    enabled: island.cfg("homeAssistant") !== false
+  }
+  // Connected on the first look at the page, not before.
+  readonly property bool hassWanted: mode === "expanded" && page === "hass"
+  onHassWantedChanged: if (hassWanted) hassSvc.start()
+
+  readonly property alias lid: lidSvc
+  LidService { id: lidSvc; enabled: island.cfg("lidControl") !== false; pluginDir: island.pluginDir }
+  readonly property alias shares: sharesSvc
+  readonly property alias vpn: vpnSvc
+  VpnService {
+    id: vpnSvc
+    enabled: island.cfg("vpn") !== false
+    script: island.pluginDir + "/bin/dynamic-island-vpn"
+    watching: island.systemShown
+  }
+  readonly property alias devices: devicesSvc
+  DevicesService {
+    id: devicesSvc
+    enabled: island.cfg("devices") !== false
+    pluginDir: island.pluginDir
+    watching: island.mode === "expanded" && island.page === "devices"
+  }
+  readonly property alias legion: legionSvc
+  LegionService {
+    id: legionSvc
+    enabled: island.cfg("legionControl") !== false
+    watching: island.mode === "expanded" && island.page === "legion"
+  }
+  readonly property bool systemShown: mode === "expanded" && page === "system"
+  onSystemShownChanged: if (systemShown) lidSvc.refresh()
+  SharesService {
+    id: sharesSvc
+    enabled: island.cfg("networkShares") !== false
+    watching: island.systemShown
+  }
+
   readonly property var pages: {
     var list = ["home"]
     if (music.available) list.push("music")
+    if (buds && buds.available) list.push("buds")
     list.push("agent", "timer", "shelf")
+    if (hassSvc.available) list.push("hass")
+    if (devicesSvc.available) list.push("devices")
+    if (legionSvc.available) list.push("legion")
+    if (lidSvc.available || sharesSvc.available || vpnSvc.available) list.push("system")
     return list
   }
+  // A page that is gone (the buds disconnected) while it is open: Home.
+  onPagesChanged: if (mode === "expanded" && page !== "permission" && pages.indexOf(page) === -1) setPage("home")
 
   function defaultPage() {
     if (agents.pending.length > 0) return "permission"
@@ -881,6 +992,7 @@ Item {
     if (name === "claude") name = "agent"
     if (name === "permission" && agents.pending.length === 0) name = "agent"
     name = name || defaultPage()
+    if (["buds", "hass", "devices", "legion", "system"].indexOf(name) !== -1 && pages.indexOf(name) === -1) name = "home"
     if (mode === "expanded") { collapseTimer.stop(); setPage(name); openedBy = by || openedBy; focusScope.forceActiveFocus(); return }
     pageSlide = 0
     page = name
@@ -998,6 +1110,14 @@ Item {
   Process {
     id: barProbe
     property string monitor: ""
+    // hyprctl gives a layer's place in the whole layout: a monitor below or
+    // above another does not start at 0.
+    function originY(mon) {
+      var all = Quickshell.screens
+      for (var i = 0; i < all.length; i++) if (all[i].name === mon) return all[i].y
+      return 0
+    }
+    function isTopBar(l, mon) { var y = l.y - originY(mon); return l.namespace === "omarchy-bar" && l.w > l.h && y >= 0 && y <= 4 }
     command: ["hyprctl", "layers", "-j"]
     stdout: StdioCollector {
       onStreamFinished: {
@@ -1012,7 +1132,7 @@ Item {
               var list = levels[lv]
               for (var i = 0; i < list.length; i++) {
                 var l = list[i]
-                if (l.namespace === "omarchy-bar" && l.w > l.h && l.y <= 4) found = { y: l.y, h: l.h }
+                if (barProbe.isTopBar(l, mon)) found = { y: l.y - barProbe.originY(mon), h: l.h }
               }
             }
           }
@@ -1023,7 +1143,7 @@ Item {
                 var list = levels[lv]
                 for (var i = 0; i < list.length; i++) {
                   var l = list[i]
-                  if (l.namespace === "omarchy-bar" && l.w > l.h && l.y <= 4) { found = { y: l.y, h: l.h }; break }
+                  if (barProbe.isTopBar(l, mon)) { found = { y: l.y - barProbe.originY(mon), h: l.h }; break }
                 }
                 if (found) break
               }
@@ -1061,16 +1181,34 @@ Item {
   // its bottom (islandEdgeGap): the closed island takes exactly that band, so
   // it is as tall as the pills on its left and right and lines up with them.
   readonly property int islandsEdgeGap: 6
+  // Where the bar's widgets really are, from the island's bar widget. Only
+  // used when they are not in the middle of the bar's layer (Station's own
+  // bars float off the edge); otherwise the layer says it all. A bar that
+  // changes after it was measured (Station sets its own up late) is measured
+  // again.
+  function bandOf(name) {
+    var b = BarRoom.bands[name]
+    return b && !onIslandsBar && barGeom && Math.abs(b.mid - barGeom.y - barGeom.h / 2) >= 3 ? b : null
+  }
+  Connections {
+    target: BarRoom
+    function onBandsChanged() { island.barSettled = false; island.barStable = 0 }
+  }
+  readonly property var barBand: bandOf(screenName)
   readonly property int compactH: {
     var v = cfg("compactHeight")
     if (typeof v === "number" && v > 0) return v
+    if (barBand) return Math.max(22, Math.min(44, barBand.size - 2))
     if (!barGeom) return onIslandsBar ? 32 : 34
     if (onIslandsBar || barGeom.h >= 36) return Math.max(24, Math.min(44, barGeom.h - islandsEdgeGap))
     return Math.max(22, barGeom.h - 4)
   }
-  readonly property int topY: {
+  readonly property int topY: topFor(screenName)
+  function topFor(name) {
     var v = cfg("topOffset")
     if (typeof v === "number" && v >= 0) return v
+    var band = bandOf(name) || barBand
+    if (band) return Math.max(0, Math.round(band.mid - compactH / 2))
     if (!barGeom) return onIslandsBar ? islandsEdgeGap : 6
     if (onIslandsBar || barGeom.h >= 36) return barGeom.y + barGeom.h - compactH
     return barGeom.y + Math.max(0, Math.round((barGeom.h - compactH) / 2))
@@ -1140,6 +1278,7 @@ Item {
   // Only while Liquid Glass is on (HyprGlass is irrelevant otherwise); a config reload re-probes at once.
   Timer { running: island.glassOn; repeat: true; triggeredOnStart: true; interval: 60000; onTriggered: hyprGlassProbe.running = true }
 
+  property bool artFlying: false   // the album cover is between bubble and card (ArtFlight)
   property real jelly: 0
   // The jelly stretched the glass on its own (an underdamped spring, several
   // swings) while the content stayed put: on every open, close, peek and
@@ -1177,7 +1316,9 @@ Item {
     NumberAnimation { target: island; property: "glassEnergy"; to: 0; duration: 520; easing.type: Easing.OutCubic }
   }
   function glassModeMotion() {
-    if (mode === "expanded") { wobble(0.035); flash() }
+    // Opening, the size spring is the motion; the glass must not stretch away
+    // from the card's outline and colors.
+    if (mode === "expanded") { wobble(0); flash() }
     else if (mode === "peek") wobble(0.03)
     else wobble(-0.025)
   }
@@ -1394,10 +1535,11 @@ esac`]
   }
 
   // The layer surface is only as big as the island can get: its open width
-  // plus room for the shadow, shake and jelly, and short while closed, tall
-  // only while open (and a moment after, for the closing spring). Anything
-  // that composites the surface (Hyprland's blur, HyprGlass) then works on
-  // that area instead of a full-width 720 px band.
+  // plus room for the shadow and shake. Its height never changes: resizing it
+  // as the island opens makes the compositor stretch the old frame over the
+  // new size, which squashes the island for an instant. Only under HyprGlass,
+  // which works on the whole surface every frame, is it short while closed,
+  // tall while open (and a moment after, for the closing spring).
   readonly property bool expandedNow: mode === "expanded"
   onExpandedNowChanged: if (!expandedNow) tallHold.restart()
   Timer { id: tallHold; interval: 900 }
@@ -1405,7 +1547,7 @@ esac`]
   readonly property int surfaceW: expandedW + 180
   // Not tall on hover: resizing the surface under the pointer made the
   // closed island flicker and lose height under HyprGlass.
-  readonly property int surfaceH: expandedNow || tallHold.running || !introDone ? 720
+  readonly property int surfaceH: !hyprGlassOn || expandedNow || tallHold.running || !introDone ? 720
     : Math.max(topY, 0) + Math.max(compactH, 64) + 72
   readonly property bool hovered: hover.hovered
   // Split in two, each half reacts on its own: no whole-island grow or lean;
@@ -1546,6 +1688,20 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
     }
   }
 
+  // ================================================================ bar room
+
+  // What BarGap.qml keeps free. The bar centres it, so a bubble on one side
+  // counts on both. The shape brings its own spring; a bubble just eases in.
+  property real bubbleRoom: rightBubble.shown || leftBubble.shown ? compactH + rightBubble.gap : 0
+  Behavior on bubbleRoom { NumberAnimation { duration: Theme.ms(220); easing.type: Easing.OutCubic } }
+  // Put away (the eye button, a fullscreen window), it gives the room back.
+  property real roomShare: tuckedAway || fullscreenHidden ? 0 : 1
+  Behavior on roomShare { NumberAnimation { duration: Theme.ms(260); easing.type: Easing.OutCubic } }
+  readonly property real barExtent: (shape.width + bubbleRoom * 2) * roomShare
+  onBarExtentChanged: BarRoom.setExtent(screenName, barExtent)
+  onScreenNameChanged: BarRoom.setExtent(screenName, barExtent)
+  Binding { target: BarRoom; property: "screen"; value: window.screen ? window.screen.name : "" }
+
   // ================================================================ IPC
 
   IpcHandler {
@@ -1568,6 +1724,50 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
     function minisDrop(): string { if (!island.minisLaunched) return "not-ready"; island.startMinis(true); return "ok" }
     function notify(title: string, subtitle: string): string { island.peek("bell", title, subtitle, Theme.fg, 3000); return "ok" }
     function shortcut(index: string): string { island.runShortcut(island.shortcuts[Number(index)]); return "ok" }
+    function calendar(): string { if (!BarRoom.calendar) return "no-bar-widget"; BarRoom.calendar(); return "ok" }
+    function budsPreview(on: string): string { budsService.preview = on !== "off" && on !== "nothing"; nothingBuds.preview = on === "nothing"; if (island.buds.preview) island.openPage("buds", "key"); return "ok" }
+    // suspend | lock | ignore | display-off; empty: what it is now.
+    function lid(mode: string): string {
+      if (!lidSvc.available) return "not-a-laptop"
+      if (!mode) return lidSvc.shownMode
+      if (!lidSvc.helperInstalled) return "not-set-up"
+      return lidSvc.setMode(mode) ? "ok" : "invalid"
+    }
+    // A tunnel's name turns it on or off; "off": the one that is on; empty: what is on.
+    function vpn(name: string): string {
+      if (!vpnSvc.available) return "no-tunnels"
+      if (!name) return vpnSvc.active.map(t => t.name).join(" ") || "off"
+      var t = name === "off" ? vpnSvc.active.find(x => x.kind !== "other") : vpnSvc.named(name)
+      if (!t) return name === "off" ? "off" : "unknown-tunnel"
+      return vpnSvc.setActive(t.id, !t.active) ? "ok" : vpnSvc.error || "busy"
+    }
+    // quiet | balanced | performance | extreme | custom; empty: the mode as last read.
+    function legion(mode: string): string {
+      if (!legionSvc.available) return "not-installed"
+      if (!mode) return legionSvc.state ? legionSvc.state.power.current_id : "unknown"
+      if (["quiet", "balanced", "performance", "extreme", "custom"].indexOf(mode) === -1) return "invalid"
+      return legionSvc.set(["--set-power", mode]) ? "ok" : "failed"
+    }
+    // Names and batteries, as JSON.
+    function devices(): string {
+      return JSON.stringify(devicesSvc.devices.map(d => ({ name: d.name, kind: d.kind, battery: d.battery, charging: d.charging })))
+    }
+    // on | off | scan; empty: whether discovery is on.
+    function shares(what: string): string {
+      if (!sharesSvc.available) return "not-installed"
+      if (!what) return sharesSvc.on ? "on" : "off"
+      if (what === "scan") return sharesSvc.rescan() ? "ok" : "off-or-busy"
+      if (what !== "on" && what !== "off") return "invalid"
+      if ((what === "on") === sharesSvc.on) return "ok"
+      return sharesSvc.toggle() ? "ok" : "busy"
+    }
+    // A Home Assistant entity's main action (switch, lock, run), for a key.
+    function home(entityId: string): string {
+      if (!hassSvc.available) return "not-set-up"
+      hassSvc.start()
+      if (hassSvc.phase !== "connected") return "connecting"
+      return hassSvc.service.activateEntity(entityId) ? "ok" : (hassSvc.error || "unknown-entity")
+    }
     function events(): string {
       var out = []
       var log = island.agents.eventLog
@@ -1998,8 +2198,8 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
             // Clear while compact; milkier when open, so dark text stays
             // readable even over a dark window behind (no adaptive vibrancy here).
             ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Math.max(0.08, Math.min(0.95,
-                (Number(island.cfg("glassOpacityLight")) || 0.26) + (island.mode === "compact" ? 0.10 : 0.48))))
-            : Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Math.max(0.36, Math.min(0.95, Number(island.cfg("glassOpacity")) || 0.56)))
+                (island.themed ? 0.72 : Number(island.cfg("glassOpacityLight")) || 0.26) + (island.mode === "compact" ? 0.10 : 0.48))))
+            : Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, Math.max(0.36, Math.min(0.95, island.themed ? 0.84 : Number(island.cfg("glassOpacity")) || 0.56)))
           dark: Theme.light && !island.hyprGlassOn
           rim: island.hyprGlassOn ? 0 : 1
           light: island.glassLight
@@ -2014,6 +2214,20 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
         // pixel-sharp at fractional scales. `clip` is a scissor rectangle:
         // content keeps clear of the rounded corners.
         Rectangle {
+          id: glassOutline
+          // Themed, the accent outlines the glass, stretching with it.
+          visible: island.glassOn && island.themed && !island.halvesOn
+          z: 1
+          x: -liquid.jw / 2
+          y: -liquid.jh / 2
+          width: shape.width + liquid.jw
+          height: shape.height + liquid.jh
+          radius: shape.radius
+          color: "transparent"
+          border.width: 1
+          border.color: Theme.edge
+        }
+        Rectangle {
           id: shape
           clip: true
           width: island.targetW
@@ -2021,7 +2235,7 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
           radius: island.targetR
           color: island.halvesOn || island.glassOn ? "transparent" : Theme.bg
           border.width: island.halvesOn || island.glassOn ? 0 : 1
-          border.color: island.mode === "compact" ? Theme.edge : Theme.ink(Theme.light ? 0.14 : 0.10)
+          border.color: island.mode === "compact" || island.themed ? Theme.edge : Theme.ink(Theme.light ? 0.14 : 0.10)
           antialiasing: true
 
           Behavior on width {
@@ -2043,11 +2257,12 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
           // offscreen, the text above stays sharp.
           Item {
             id: musicBackdrop
-            anchors.fill: parent
-            // Opening onto the music page, the colors come in with the card
-            // as it grows (no black first). Between tabs they cross-fade
-            // quickly. Closing, they vanish at once, so nothing is drawn
-            // while the card shrinks into the compact island.
+            x: island.glassOn ? -liquid.jw / 2 : 0
+            y: island.glassOn ? -liquid.jh / 2 : 0
+            width: parent.width + (island.glassOn ? liquid.jw : 0)
+            height: parent.height + (island.glassOn ? liquid.jh : 0)
+            // The colors bloom while the card grows and drain as it shrinks;
+            // between tabs they cross-fade.
             readonly property bool expanded: island.mode === "expanded"
             readonly property bool on: island.cfg("ambient") && expanded
               && island.page === "music" && island.music.available
@@ -2057,8 +2272,7 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
             opacity: on ? (island.hyprGlassOn ? 0.6 : 1) : 0
             visible: opacity > 0.005
             Behavior on opacity {
-              enabled: musicBackdrop.expanded
-              NumberAnimation { duration: Theme.ms(280); easing.type: Easing.OutCubic }
+              NumberAnimation { duration: Theme.ms(musicBackdrop.expanded ? 300 : 170); easing.type: Easing.OutQuad }
             }
 
             // Dark: deepened so white text reads; light: washed out so dark
@@ -2206,7 +2420,12 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
             onClicked: mouseEvent => {
               if (island.mode === "expanded") return
               if (mouseEvent.button === Qt.MiddleButton && island.primary === "music") { music.togglePlaying(); return }
-              if (mouseEvent.button === Qt.RightButton) { island.openPage("home", "pointer"); return }
+              if (mouseEvent.button === Qt.RightButton) {
+                // The bar widget (BarGap.qml) hosts Omarchy's calendar under the island.
+                if (BarRoom.calendar) BarRoom.calendar()
+                else island.openPage("home", "pointer")
+                return
+              }
               var target = island.mode === "peek" && island.peekData.target ? island.peekData.target : island.defaultPage()
               if (target.indexOf("open:") === 0) { Quickshell.execDetached(["xdg-open", target.substring(5)]); island.collapse(); return }
               island.openPage(target, "pointer")
@@ -2283,6 +2502,11 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
                 case "permission": return permissionPage.implicitHeight
                 case "timer": return timerPage.implicitHeight
                 case "shelf": return shelfPage.implicitHeight
+                case "buds": return budsPage.implicitHeight
+                case "hass": return hassPage.implicitHeight
+                case "devices": return devicesPage.implicitHeight
+                case "legion": return legionPage.implicitHeight
+                case "system": return systemPage.implicitHeight
                 default: return homePage.implicitHeight
               }
             }
@@ -2293,6 +2517,11 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
             PermissionPage { slide: island.pageSlide; id: permissionPage; island: island; width: parent.width; shown: pageStack.open && island.page === "permission" }
             TimerPage { slide: island.pageSlide; id: timerPage; island: island; width: parent.width; shown: pageStack.open && island.page === "timer" }
             ShelfPage { slide: island.pageSlide; id: shelfPage; island: island; width: parent.width; shown: pageStack.open && island.page === "shelf" }
+            BudsPage { slide: island.pageSlide; id: budsPage; island: island; width: parent.width; shown: pageStack.open && island.page === "buds" }
+            HassPage { slide: island.pageSlide; id: hassPage; island: island; width: parent.width; shown: pageStack.open && island.page === "hass" }
+            DevicesPage { slide: island.pageSlide; id: devicesPage; island: island; width: parent.width; shown: pageStack.open && island.page === "devices" }
+            LegionPage { slide: island.pageSlide; id: legionPage; island: island; width: parent.width; shown: pageStack.open && island.page === "legion" }
+            SystemPage { slide: island.pageSlide; id: systemPage; island: island; width: parent.width; shown: pageStack.open && island.page === "system" }
           }
         }
 
@@ -2328,6 +2557,29 @@ hyprctl -j monitors 2>/dev/null | jq -c --argjson c "$c" 'map({key: .name, value
         anchor: stage
         side: -1
         activity: island.tertiary
+      }
+      ArtFlight {
+        id: artFlight
+        z: 2
+        anchors.fill: parent
+        island: island
+        stage: stage
+        rightBubble: rightBubble
+        leftBubble: leftBubble
+        page: musicPage
+        property string lastMode: "compact"
+        Connections {
+          target: island
+          function onModeChanged() {
+            var was = artFlight.lastMode
+            artFlight.lastMode = island.mode
+            if (island.mode === "expanded" && was === "compact" && island.page === "music") artFlight.open()
+            else if (island.mode === "compact" && was === "expanded" && island.page === "music") artFlight.close()
+            else artFlight.cancel()
+          }
+          function onPageChanged() { if (island.mode === "expanded" && island.page !== "music") artFlight.cancel() }
+        }
+        Binding { target: island; property: "artFlying"; value: artFlight.active }
       }
       Item { id: rightHit; x: rightBubble.x; y: rightBubble.y; width: rightBubble.width; height: rightBubble.height }
       Item { id: leftHit; x: leftBubble.x; y: leftBubble.y; width: leftBubble.width; height: leftBubble.height }

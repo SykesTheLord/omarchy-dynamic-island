@@ -4,6 +4,12 @@
 #   --exact  only the session's own window: no fallback (used before typing,
 #            so text can never land in some other window)
 #   --find   like --exact, but only print the window address: no focus
+#
+# A terminal that runs every window from one process (Ghostty, foot --server,
+# kitty --single-instance…) owns several windows with the same pid, so the
+# pid alone does not say which one is the session's. Then the session's own
+# terminal is given a unique title for a moment (an OSC 2 written to its tty)
+# and the window showing that title is the one; the title is put back after.
 
 exact=0 find_only=0
 [[ $1 == --find ]] && { exact=1; find_only=1; shift; }
@@ -11,46 +17,89 @@ exact=0 find_only=0
 
 clients=$(hyprctl clients -j 2>/dev/null) || exit 1
 
-window_of() {  # pid -> address of the window that pid (or an ancestor) belongs to
+window_of() {  # pid -> "address owner-pid" of the window that pid (or an ancestor) belongs to
   local pid=$1 n=0 addr
   while [[ $pid =~ ^[0-9]+$ && $pid -gt 1 && $n -lt 16 ]]; do
     addr=$(jq -r --argjson p "$pid" 'first(.[] | select(.pid == $p)).address // empty' <<<"$clients")
-    [[ -n $addr ]] && { echo "$addr"; return 0; }
+    [[ -n $addr ]] && { echo "$addr $pid"; return 0; }
     pid=$(sed -n 's/^.*) [A-Za-z] \([0-9]*\) .*$/\1/p' "/proc/$pid/stat" 2>/dev/null)
     n=$((n + 1))
   done
   return 1
 }
 
-address=""
+address="" owner=""
 for pid in "$@"; do
   [[ $pid =~ ^[0-9]+$ ]] || continue
   address=$(jq -r --argjson p "$pid" 'first(.[] | select(.pid == $p)).address // empty' <<<"$clients")
-  [[ -n $address ]] && break
+  [[ -n $address ]] && { owner=$pid; break; }
 done
 
 # tmux: the server is daemonised, so the chain stops there. The window is the
 # one hosting a client attached to the session whose pane runs the agent.
+chain=("$@")
 if [[ -z $address ]] && command -v tmux >/dev/null; then
   pids=" "
   for pid in "$@"; do [[ $pid =~ ^[0-9]+$ ]] && pids+="$pid "; done
   for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
-    [[ -S $sock ]] || continue
+    [[ -S $sock && -O $sock ]] || continue
     while read -r pane_pid session; do
       [[ $pids == *" $pane_pid "* ]] || continue
       for cpid in $(tmux -S "$sock" list-clients -t "$session" -F '#{client_pid}' 2>/dev/null); do
-        address=$(window_of "$cpid") && break
+        # The window's tty is the client's, not the pane's.
+        found=$(window_of "$cpid") && { read -r address owner <<<"$found"; chain=("$cpid"); break; }
       done
       [[ -n $address ]] && break 2
     done < <(tmux -S "$sock" list-panes -a -F '#{pane_pid} #{session_id}' 2>/dev/null)
   done
 fi
 
-# Single-process terminals (one server, many windows) never match the chain.
-# Fall back to Omarchy's agent window only when it is the only one: with
+# The tty of the session: the first process in the chain that has one.
+session_tty() {
+  local pid tty
+  for pid in "$@"; do
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    tty=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
+    if [[ $tty == pts/* && -O /dev/$tty && -w /dev/$tty ]]; then
+      echo "/dev/$tty"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [[ -n $owner ]] &&
+   (( $(jq --argjson p "$owner" '[.[] | select(.pid == $p)] | length' <<<"$clients") > 1 )); then
+  address=""
+  if tty=$(session_tty "${chain[@]}"); then
+    marker="dynamic-island-$$-$RANDOM$RANDOM"
+    printf '\033]2;%s\007' "$marker" >"$tty"
+    for _ in {1..20}; do
+      sleep 0.05
+      found=$(hyprctl clients -j 2>/dev/null) || break
+      address=$(jq -r --argjson p "$owner" --arg t "$marker" \
+        'first(.[] | select(.pid == $p and .title == $t)).address // empty' <<<"$found")
+      [[ -n $address ]] && break
+    done
+    # Put the title back as it was (the agent also sets it again on its own).
+    if [[ -n $address ]]; then
+      title=$(jq -r --arg a "$address" 'first(.[] | select(.address == $a)).title // empty' <<<"$clients")
+    else
+      title=""
+    fi
+    printf '\033]2;%s\007' "${title//[$'\001'-$'\037'$'\177']/}" >"$tty"
+  fi
+fi
+
+# Only for focusing, never before typing: a single-process terminal whose
+# window could not be told apart gets its first window, and a chain that
+# reaches no window Omarchy's agent window, if there is only one: with
 # several, any pick would be a guess at the wrong terminal.
 if [[ -z $address && $exact == 0 ]]; then
-  address=$(jq -r '[.[] | select(.initialClass == "org.omarchy.agent")] | if length == 1 then .[0].address else empty end' <<<"$clients")
+  [[ -n $owner ]] &&
+    address=$(jq -r --argjson p "$owner" 'first(.[] | select(.pid == $p)).address // empty' <<<"$clients")
+  [[ -z $address ]] &&
+    address=$(jq -r '[.[] | select(.initialClass == "org.omarchy.agent")] | if length == 1 then .[0].address else empty end' <<<"$clients")
 fi
 
 [[ -n $address ]] || exit 1

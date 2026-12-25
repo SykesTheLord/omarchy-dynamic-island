@@ -94,10 +94,11 @@ Item {
   id: bridge
 
   property string pluginDir: ""
-  // No XDG_RUNTIME_DIR: no bridge at all (a /tmp fallback is predictable, and
-  // the hooks would look under /run/user/<uid> anyway).
-  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/dynamic-island" : ""
-  readonly property string socketPath: runtimeDir + "/agents.sock"
+  // The private directory the socket lives in, once bin/dynamic-island-runtime
+  // has verified it. Empty until then, and for good if it cannot be: the
+  // socket carries permission answers, so without it agents stay disconnected.
+  property string runtimeDir: ""
+  readonly property string socketPath: runtimeDir ? runtimeDir + "/agents.sock" : ""
   readonly property string home: Quickshell.env("HOME") || ""
   property string defaultAgent: ""   // Omarchy's default agent id
   // Usage records written by Omarchy's agents panel (claude.json, codex.json…).
@@ -213,9 +214,20 @@ Item {
 
   Process {
     id: prepare
-    command: ["sh", "-c", "mkdir -p -m 700 \"$1\" && chmod 700 \"$1\" && rm -f \"$2\"", "sh", bridge.runtimeDir, bridge.socketPath]
-    running: bridge.runtimeDir !== ""
-    onExited: server.active = true
+    // Prints the directory only after every step worked.
+    command: ["sh", "-c", "dir=$(\"$1\") && [ -n \"$dir\" ] && rm -f -- \"$dir/agents.sock\" && printf '%s\\n' \"$dir\"",
+      "sh", bridge.pluginDir + "/bin/dynamic-island-runtime"]
+    running: bridge.pluginDir !== ""
+    stdout: StdioCollector { id: prepared }
+    onExited: code => {
+      var dir = prepared.text.trim()
+      if (code !== 0 || dir[0] !== "/") {
+        console.warn("Dynamic Island: no private runtime directory, agents are not connected")
+        return
+      }
+      bridge.runtimeDir = dir
+      server.active = true
+    }
   }
 
   SocketServer {
@@ -687,8 +699,8 @@ Item {
     property var req: null
     onExited: code => {
       if (code === 0 || !req) return
-      // The key never reached agy's prompt (no window or pane found, no
-      // wtype): it is still waiting. Put the request back instead of
+      // The key never reached agy's prompt (no window or pane found, or
+      // Hyprland refused): it is still waiting. Put the request back instead of
       // pretending it was answered.
       var r = req
       req = null
@@ -939,11 +951,13 @@ Item {
   }
 
   // Types a message at the session's prompt (bin/dynamic-island-send): in
-  // the background through tmux when the session runs there, otherwise by
-  // focusing its terminal and typing. A busy Claude Code queues it for after
-  // the current step. Not while a permission or question is open there: its
+  // the background through tmux when the session runs there, otherwise key
+  // by key to its terminal window without focusing it (or copied, for you to
+  // paste there, when it cannot be typed that way). A busy Claude Code queues it for
+  // after the current step. Not while a permission or question is open there: its
   // terminal shows a menu, and typing would pick from it.
-  signal messageSent(string sessionId, bool ok)
+  // result: "sent", "copied" (on the clipboard, nothing typed) or "failed"
+  signal messageSent(string sessionId, string result)
   function canMessage(s) { return canPreview(s) && !hasPending(s.id) }
   function sendMessage(session, text) {
     var s = session || focusSession
@@ -967,7 +981,7 @@ Item {
       text = ""
       stdinEnabled = false     // closes stdin: the helper sees end of input
     }
-    onExited: code => bridge.messageSent(forId, code === 0)
+    onExited: code => bridge.messageSent(forId, code === 0 ? "sent" : code === 3 ? "copied" : "failed")
   }
 
   function openInEditor(session) {
@@ -1089,9 +1103,14 @@ Item {
     installer.command = [pluginDir + "/bin/dynamic-island-agent-setup", agent || defaultAgent || "claude"]
     installer.running = true
   }
+  signal installFailed(string message)
   Process {
     id: installer
-    onExited: bridge.refreshInstalled()
+    stderr: StdioCollector { id: installError }
+    onExited: code => {
+      bridge.refreshInstalled()
+      if (code !== 0) bridge.installFailed(installError.text.trim().split("\n").pop().slice(0, 160))
+    }
   }
 
   function openUsage() {

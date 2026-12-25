@@ -1,0 +1,38 @@
+#!/bin/bash
+# omarchy-lid-control-set: apply the configured lid-switch action.
+#
+# Installed root-owned as /usr/local/libexec/omarchy-lid-control-set. Its
+# polkit policy (io.github.sykesthelord.lidcontrol.set-mode) lets the active
+# local session run it without a password, so it deliberately does as little
+# as possible: exactly one argument, one of four fixed mode names, one file
+# it ever writes.
+#
+# "display-off" maps to the same logind action as "ignore" (logind never
+# touches the lid) because it is handled entirely in the bar widget, which
+# polls LidClosed and dpms-toggles the internal panel itself.
+set -euo pipefail
+export PATH=/usr/bin:/bin
+
+fail() {
+  echo "omarchy-lid-control-set: $*" >&2
+  exit 1
+}
+
+(( $# == 1 )) || fail "usage: omarchy-lid-control-set suspend|lock|ignore|display-off"
+mode=$1
+
+case $mode in
+  suspend) action=suspend ;;
+  lock) action=lock ;;
+  ignore | display-off) action=ignore ;;
+  *) fail "unknown mode: $mode" ;;
+esac
+
+dropin_dir=/etc/systemd/logind.conf.d
+dropin=$dropin_dir/90-omarchy-lid-control.conf
+
+install -d -m 0755 "$dropin_dir"
+printf '[Login]\nHandleLidSwitch=%s\n' "$action" >"$dropin"
+
+# logind reloads logind.conf(.d) on SIGHUP - no restart, no dropped sessions.
+systemctl kill -s SIGHUP systemd-logind.service

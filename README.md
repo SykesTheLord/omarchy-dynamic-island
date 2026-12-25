@@ -106,6 +106,54 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   button next to the flag on Home (saved as `appearance` and `glass`). Four looks: solid black,
   dark smoky glass, solid white, and clear light glass (clear while closed, milkier when open so
   text stays readable; `glassOpacityLight` tunes it).
+- **Omarchy theme**: a third appearance that takes the current theme's bar color, text, accent and
+  status colors and follows theme switches live. Colors too faint to read are adjusted, and a light
+  theme gets the light island.
+- **Connections**: a Bluetooth device (with its battery, when it reports one), Wi-Fi, Ethernet or a
+  VPN connecting or disconnecting shows a short banner. Networks come from NetworkManager's event
+  stream (`nmcli monitor`, no polling); `"peekOnConnection": false` turns it all off.
+- **Galaxy Buds**: while they are connected, a Buds page with both batteries and the case's, noise
+  control, the ambient level and find my earbuds. It talks to
+  [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) (optional; 6.0.0 or newer
+  recommended, older ones cannot report the current mode) and starts it minimized if it is not
+  running; `"galaxyBuds": false` turns it off.
+- **Nothing and CMF earbuds**: the same page, with the battery of each bud and the case and noise
+  control (strengths and adaptive on the Ear (2)). Nothing else to install; `"nothingBuds": false`
+  turns it off, `"nothingChannel"` sets another RFCOMM channel (15).
+- **Home Assistant**: with the [hass](https://github.com/konradk/hass) plugin installed and set up,
+  a page with its favorites and rooms: switch, lock, run a scene, or open a row for brightness and
+  color, heating, volume and blinds. It works on replacement bars such as Station too, where the
+  plugin's own bar widget gets no service. It shares the plugin's settings and keyring token and
+  opens its own connection the first time you look at the page. `"homeAssistant": false` turns it off.
+- **Devices**: mice, keyboards and headsets with their battery, and their settings on a click.
+  - *Logitech*: battery from the kernel, nothing to install; DPI, polling rate and scrolling with
+    [Solaar](https://pwr-solaar.github.io/Solaar/).
+  - *SteelSeries*: battery of the wireless Aerox, Prime and Rival mice, nothing to install; DPI steps,
+    polling rate and light color with [rivalcfg](https://github.com/flozz/rivalcfg) (AUR).
+  - *Headsets* (SteelSeries Arctis, Logitech G and others): battery, sidetone, noise control and lights
+    with [HeadsetControl](https://github.com/Sapd/HeadsetControl).
+  - *VIA and Vial keyboards*: your keyboard drawn key by key; pick a layer, click a key, choose what it
+    does, undo. Vial boards bring their own drawing. For VIA, **Download** fetches it from usevia.app
+    (only the model number is sent), or put the maker's JSON in `~/.config/omarchy/via/`.
+
+  SteelSeries mice and VIA keyboards need access once (**Allow**, asks for your password). It opens only
+  the device's settings channel, never the one that carries what you type. `"devices": false` turns the
+  page off.
+- **Legion**: with the Legion Control Center plugin (`sykesthelord.legion`) installed, a page with
+  power modes and limits, charging, the keyboard's lights down to single keys, and the NVIDIA GPU. It
+  runs the plugin's own engine, so both always agree. `"legionControl": false` turns it off.
+- **WireGuard**: tunnels on the System page, with their traffic. Profiles (`*.conf`) in
+  `~/.config/omarchy/vpn/profiles/`, the VPN plugin's folder, go through `wg-quick` and ask for your
+  password unless sudo lets `wg-quick` through; WireGuard connections in NetworkManager need none.
+  Tunnels another app brought up are shown. A profile with `PostUp`-style commands is not opened: they
+  would run as root. `"vpn": false` turns it off.
+- **System** page: also what closing a laptop's **lid** does (suspend, lock, nothing, or only the built-in
+  screen off), and the **network shares** found by `omarchy-share-discovery` when that is installed:
+  switch it on and off, scan, open a share. The lid needs a small root helper, installed once from
+  the page's **Set up** button (`helpers/`, the same one as the Lid Control plugin, whose setting it
+  shares). `"lidControl": false` and `"networkShares": false` turn them off.
+- **Makes room**: with the optional [bar widget](#keep-your-bars-widgets-beside-the-island), the
+  bar's widgets slide aside as the island grows.
 - **Home**: time, date and battery; a usage card per installed agent (its mark and two rings,
   5-hour and weekly, like Claude Code's; running agents first; click one to open it); and a
   grid of shortcuts to your *default* agent, editor, browser, file manager and terminal (with their
@@ -137,8 +185,9 @@ Liquid Glass shots are taken with the optional [HyprGlass](#real-liquid-glass-wi
   to watch that one. It scrolls (wheel or drag) and follows new output while you are at the
   bottom; the corner arrow makes it taller and shows every line of output, nothing cut.
 - **Message box**: type under the feed and press Enter to send it to that session's prompt. In
-  tmux it goes straight to the pane in the background; otherwise the session's own terminal window
-  is focused and the text typed into it (`wtype`). It never guesses a window: if the session's
+  tmux it goes straight to the pane in the background; otherwise every key goes to the session's own
+  terminal window, without focusing it. A message the keyboard layout can't type (emoji, another
+  script) is copied instead, for you to paste there. It never guesses a window: if the session's
   window can't be found exactly, nothing is typed. Disabled while a permission or question is open.
 - **Permissions**: tool, file or command, colored diff; **Allow / Always / Deny**. The agent races
   the island against its own terminal prompt: answer in either place, the other one closes.
@@ -193,7 +242,7 @@ island never takes you to the terminal, for any agent. Answering in the terminal
 |---|---|
 | Hover | Grows slightly and leans toward the pointer (split in two: the half under the pointer lights up). Set `"hoverExpand": true` to also open on hover |
 | Click | Opens (the shape sinks while pressed) |
-| Right-click | Home page |
+| Right-click | Home page, or Omarchy's calendar with the island's [bar widget](#keep-your-bars-widgets-beside-the-island) in the bar |
 | Middle-click on music | Play / pause |
 | Scroll on the compact island | Volume |
 | Scroll on the open island | Next / previous tab (down or right: next), one per notch: scroll faster to skip several. The live feed keeps its own scroll |
@@ -210,13 +259,20 @@ Keyboard while the island has focus: `Esc` close or deny · `Enter`/`Y` allow ·
 ## Requirements
 
 - Omarchy 4 (the Quickshell-based `omarchy-shell`) on Hyprland
-- Already part of Omarchy: `python3`, `jq`, `wl-clipboard`, `wtype`, `tmux`, `pw-play`,
+- Already part of Omarchy: `python3`, `jq`, `wl-clipboard`, `tmux`, `pw-play`,
   `notify-send`, `xdg-open`, `nautilus`, ImageMagick (`magick`, for album art)
 - Optional:
   - [`cava`](https://github.com/karlstav/cava) (`sudo pacman -S cava`): the ambient light moves with
     the sound; without it the light holds still
   - `sound-theme-freedesktop`: the chime when a timer ends; without it the timer ends silently
     (the notification still shows)
+  - [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) 6.0.0 or newer: the Galaxy
+    Buds page
+  - the [hass](https://github.com/konradk/hass) plugin, set up: the Home Assistant page
+  - `solaar`, `rivalcfg`, `headsetcontrol`: settings on the Devices page
+  - the Legion Control Center plugin: the Legion page
+  - `wireguard-tools`: VPN profiles on the System page
+  - `omarchy-share-discovery`: network shares on the System page
   - any of the agents above
 
 Nothing is installed or changed on your system when you enable the plugin. Connecting an agent
@@ -247,6 +303,30 @@ it, then moves the center widgets to the start of the right section with `omarch
 Your previous `~/.config/omarchy/shell.json` is backed up first. The island also works on
 Omarchy's stock bar.
 
+#### Keep your bar's widgets beside the island
+
+On Omarchy's stock bar the island can also share the middle instead of covering it: put its bar
+widget, an empty space that is always as wide as the island, in the center, and the widgets in the
+bar's `centerBegin` and `centerEnd` sections slide aside as the island grows and back as it shrinks.
+
+```sh
+omarchy bar put io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move io.github.ofa14-prog.dynamic-island --section center
+omarchy bar move omarchy.clock --section centerEnd   # or any other widget still in the center
+```
+
+The space should be alone in `center`. It takes no room in any other section, on a vertical or
+bottom bar, on a monitor without an island (mini islands count), or while the island is hidden.
+
+`dynamic-island-bar-setup --beside` does all three, with a backup (`--undo` restores it).
+
+#### With Station
+
+[Station](https://github.com/Yakumy/Station) keeps running your monitors, workspaces and bar: the
+island never offers to replace it. Home's **Make room** card runs `--beside` instead. This works on
+the bar Station hosts and on its own per-monitor bars: the island lines up with the bar's widgets,
+and on each monitor with a top bar they also make room for the mini island there.
+
 Connect your agents, either with the **Connect** button on the island's agent page (for the
 default agent) or:
 
@@ -272,6 +352,10 @@ Optional keybindings, in `~/.config/hypr/bindings.lua`:
 o.bind("SUPER + ALT + I", "Dynamic Island", "omarchy-shell -q dynamicisland toggle")
 o.bind("SUPER + ALT + Y", "Claude: allow", "omarchy-shell -q dynamicisland approve")
 o.bind("SUPER + ALT + N", "Claude: deny", "omarchy-shell -q dynamicisland deny")
+o.bind("SUPER + ALT + V", "VPN on or off", "omarchy-shell -q dynamicisland vpn NAME")
+o.bind("SUPER + ALT + P", "Legion: performance", "omarchy-shell -q dynamicisland legion performance")
+o.bind("SUPER + ALT + L", "Lid: screen off", "omarchy-shell -q dynamicisland lid display-off")
+o.bind("SUPER + ALT + H", "Desk lamp", "omarchy-shell -q dynamicisland home light.desk")
 o.bind("SUPER + ALT + T", "Dynamic Island: timer", "omarchy-shell -q dynamicisland open timer")
 ```
 
@@ -297,6 +381,14 @@ Optional `~/.config/omarchy/dynamic-island.json`; changes apply live.
 | `hideOnFullscreen` | `true` | Hide over a fullscreen window on that screen, the island and the mini islands alike (permission alerts and the island opened on purpose still show) |
 | `miniIslands` | `true` | A small island on every other screen: time, music, timer, recording, and for a moment notifications and copies. Every time the island starts (and after the restart button) it arrives as a drop of glass flying over from the island, in the direction the screens are arranged |
 | `peekOnTrackChange` / `peekOnAgentDone` | `true` | |
+| `appearance` / `glass` | `"dark"` / `true` | `"dark"`, `"light"` or `"theme"` (follow the Omarchy theme); Liquid Glass on or off |
+| `peekOnConnection` | `true` | Banner when a Bluetooth device, Wi-Fi, Ethernet or VPN connects or disconnects |
+| `galaxyBuds` | `true` | Buds page while Galaxy Buds are connected; needs GalaxyBudsClient |
+| `nothingBuds` / `nothingChannel` | `true` / `15` | Buds page while Nothing or CMF earbuds are connected, and their RFCOMM channel |
+| `homeAssistant` | `true` | Home Assistant page; needs the hass plugin, set up |
+| `devices` | `true` | Devices page: Logitech, SteelSeries, headsets, VIA keyboards |
+| `legionControl` | `true` | Legion page; needs the Legion Control Center plugin |
+| `vpn` / `networkShares` / `lidControl` | `true` | The parts of the System page |
 | `agentQuietSeconds` | `180` | A busy turn with no sign of life for this long shows as "quiet" |
 | `shortcuts` | `[]` | Empty uses your defaults. Example: `[{"icon":"globe","label":"Web","command":["omarchy-launch-browser"]}]`. Actions: `agent`, `editor`, `browser`, `files`, `terminal`, `screenshot`, `stopwatch`, `{"action":"timer","seconds":600}`, `page:<name>` |
 
@@ -437,8 +529,11 @@ omarchy plugin remove io.github.ofa14-prog.dynamic-island
 
 ## Credits
 
+The SteelSeries battery commands come from [rivalcfg](https://github.com/flozz/rivalcfg).
 Interface icons from [Reicon](https://github.com/dqev/reicon) (MIT; base icons from Solar Icons,
-CC BY 4.0). Agent marks (Claude, OpenAI, Gemini, OpenCode, Copilot, Cursor, X) via Simple Icons, Antigravity via
+CC BY 4.0). The Omarchy theme look, the connection
+banners, the Buds page, the bar widget and the cover's flight come from
+[Dynamic Island Plus](https://github.com/ZakariaElkhadir/omarchy-dynamic-island) by Zakaria Elkhadir. Agent marks (Claude, OpenAI, Gemini, OpenCode, Copilot, Cursor, X) via Simple Icons, Antigravity via
 [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT);
 they are trademarks of their owners, and this project is not affiliated with any of them. See [icons/NOTICE.md](icons/NOTICE.md).
 

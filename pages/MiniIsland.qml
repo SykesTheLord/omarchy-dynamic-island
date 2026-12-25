@@ -64,9 +64,16 @@ Scope {
   property real energy: 0
   property real ripple: 0
 
-  readonly property int topY: host.topY
+  readonly property int topY: host.topFor(scrName)
   readonly property int compactH: host.compactH
   readonly property real dropR: host.budR0
+
+  // The bar's widgets make room for the mini island too (BarGap.qml).
+  readonly property string scrName: scr ? scr.name : ""
+  readonly property real room: isMain || phase === "off" ? 0 : pillW
+  onRoomChanged: if (!isMain) BarRoom.setExtent(scrName, room)
+  onIsMainChanged: if (!isMain) BarRoom.setExtent(scrName, room)
+  Component.onDestruction: BarRoom.setExtent(scrName, 0)
 
   onWantOnChanged: decide()
   Component.onCompleted: decide()
