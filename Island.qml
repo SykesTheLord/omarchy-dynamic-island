@@ -1086,9 +1086,10 @@ Item {
   // Full: restarts the whole Omarchy shell (bar included), which reloads the
   // island from disk; it then drops back in (intro). Uses Omarchy's own
   // `omarchy-restart-shell`, in its own session so it outlives the shell it
-  // restarts.
+  // restarts. One at a time: two at once (a double click) each start a shell,
+  // and the desktop ends up with two of everything.
   function restartShell() {
-    Quickshell.execDetached(["setsid", "omarchy-restart-shell"])
+    Quickshell.execDetached(["setsid", "sh", "-c", "exec flock -n -o \"${XDG_RUNTIME_DIR:-/tmp}/dynamic-island-restart.lock\" omarchy-restart-shell"])
   }
 
   function toggle() {

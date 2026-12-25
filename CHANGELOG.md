@@ -40,6 +40,8 @@ New features on the redesigned pages. The plugin ID is now `io.github.sykesthelo
 - **Devices** page: batteries and settings of Logitech and SteelSeries mice, keyboards and headsets,
   and key remapping on VIA and Vial keyboards. **Legion** page through the Legion Control Center
   plugin. **WireGuard** tunnels on the System page. IPC `devices`, `legion` and `vpn`.
+- The restart button ignores further presses while the shell restarts; a double click left two shells
+  running, with two bars.
 - A touchpad scrolls the lists inside a page instead of switching pages.
 - Bar setup also moves widgets written as plain names, and `--undo` uses its backup up, so a later
   undo cannot bring an old layout back.
