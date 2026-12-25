@@ -8,7 +8,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 LID, BAR = root / "bin/dynamic-island-lid", root / "bin/dynamic-island-bar-setup"
-ISLAND, PLUGIN = "io.github.ofa14-prog.dynamic-island", "io.github.sykesthelord.lid-control"
+ISLAND, PLUGIN = "io.github.sykesthelord.dynamic-island", "io.github.sykesthelord.lid-control"
 
 subprocess.run(["python3", root / "bin/dynamic-island-nothing", "--self-test"], check=True, stdout=subprocess.DEVNULL)
 for bad in (["x; reboot", "status", "15"], ["2C:BE:EB:00:00:01", "anc", "loud", "15"], ["2C:BE:EB:00:00:01", "status", "99"]):

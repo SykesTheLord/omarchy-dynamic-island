@@ -231,21 +231,21 @@ ile tasarlandı. Başka bir bar'da ya da bar'ın ortası doluysa adanın Ana say
 geri alır). Siz basmadan hiçbir şey değişmez.
 
 ```sh
-omarchy plugin add https://github.com/ofa14-prog/omarchy-dynamic-island.git
-omarchy plugin enable io.github.ofa14-prog.dynamic-island
+omarchy plugin add https://github.com/SykesTheLord/omarchy-dynamic-island.git
+omarchy plugin enable io.github.sykesthelord.dynamic-island
 ```
 
 Bar'ın ortasında yer açın (ortadaki widget'ları sağa taşır, geri alınabilir):
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-bar-setup
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-bar-setup
 # geri al: …/bin/dynamic-island-bar-setup --undo
 ```
 
 Ajanlarınızı bağlayın: adanın ajan sayfasındaki **Bağla** düğmesiyle (varsayılan ajan için) ya da:
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-agent-setup claude codex
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-agent-setup claude codex
 # seçenekler: claude codex antigravity opencode all · --remove … · --status
 ```
 
@@ -304,9 +304,9 @@ omarchy-shell dynamicisland status | sessions | events
 ## Kaldırma
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-agent-setup --remove all
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-bar-setup --undo
-omarchy plugin remove io.github.ofa14-prog.dynamic-island
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-agent-setup --remove all
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-bar-setup --undo
+omarchy plugin remove io.github.sykesthelord.dynamic-island
 ```
 
 ## Teşekkür

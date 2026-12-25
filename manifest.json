@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.ofa14-prog.dynamic-island",
+  "id": "io.github.sykesthelord.dynamic-island",
   "name": "Dynamic Island",
   "version": "1.24.0",
-  "author": "Ömer Faruk Altıntaş",
+  "author": "sykesthelord",
   "license": "MIT",
   "description": "An Apple-style Dynamic Island in the middle of the Omarchy bar, in its own look or your theme's: spring animations, now playing, timers, screen recording, a file shelf, launch shortcuts, Bluetooth and network banners, Galaxy Buds and Nothing earbud controls, Home Assistant, mice, keyboards and headsets, VIA key remapping, Lenovo Legion controls, WireGuard, the laptop lid, network shares, and live coding-agent sessions (Claude Code, Codex, Antigravity CLI, OpenCode) with permission approve/deny right from the island.",
   "kinds": [
@@ -23,5 +23,5 @@
   },
   "icon": "assets/icon.svg",
   "preview": "preview.png",
-  "homepage": "https://github.com/ofa14-prog/omarchy-dynamic-island"
+  "homepage": "https://github.com/SykesTheLord/omarchy-dynamic-island"
 }

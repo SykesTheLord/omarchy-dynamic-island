@@ -23,7 +23,7 @@
 
 set -euo pipefail
 
-island=io.github.ofa14-prog.dynamic-island
+island=io.github.sykesthelord.dynamic-island
 config="$HOME/.config/omarchy/shell.json"
 backup="$config.bak.dynamic-island"
 
@@ -35,6 +35,17 @@ safe_copy() {
   cp -- "$1" "$tmp"
   mv -f -- "$tmp" "$2"
 }
+
+case ${1:-} in
+  "" | --recommended | --beside | --undo) ;;
+  *)
+    # Anything else, --help included, changes nothing.
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+    [[ $1 == --help || $1 == -h ]] && exit 0
+    echo "Unknown option: $1" >&2
+    exit 2
+    ;;
+esac
 
 if [[ ${1:-} == "--undo" ]]; then
   if [[ -f $backup ]]; then

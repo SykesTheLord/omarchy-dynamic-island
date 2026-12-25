@@ -17,7 +17,7 @@ import "components"
 // (the mini islands on the other monitors count too).
 BarWidget {
   id: root
-  moduleName: "io.github.ofa14-prog.dynamic-island"
+  moduleName: "io.github.sykesthelord.dynamic-island"
 
   readonly property var surface: QsWindow.window
   readonly property string screenName: surface && surface.screen ? surface.screen.name : ""

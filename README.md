@@ -281,8 +281,8 @@ and making room in the bar are separate, explicit steps (below), and both can be
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/ofa14-prog/omarchy-dynamic-island.git
-omarchy plugin enable io.github.ofa14-prog.dynamic-island
+omarchy plugin add https://github.com/SykesTheLord/omarchy-dynamic-island.git
+omarchy plugin enable io.github.sykesthelord.dynamic-island
 ```
 
 ### Recommended setup
@@ -293,7 +293,7 @@ widgets in the center, the island's Home page shows a **Set up** card that does 
 nothing changes until you press it. From a terminal:
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-bar-setup --recommended
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-bar-setup --recommended
 # only clear the center, keep your bar: …/bin/dynamic-island-bar-setup
 # undo (restores your previous bar and layout): …/bin/dynamic-island-bar-setup --undo
 ```
@@ -310,8 +310,8 @@ widget, an empty space that is always as wide as the island, in the center, and 
 bar's `centerBegin` and `centerEnd` sections slide aside as the island grows and back as it shrinks.
 
 ```sh
-omarchy bar put io.github.ofa14-prog.dynamic-island --section center
-omarchy bar move io.github.ofa14-prog.dynamic-island --section center
+omarchy bar put io.github.sykesthelord.dynamic-island --section center
+omarchy bar move io.github.sykesthelord.dynamic-island --section center
 omarchy bar move omarchy.clock --section centerEnd   # or any other widget still in the center
 ```
 
@@ -331,7 +331,7 @@ Connect your agents, either with the **Connect** button on the island's agent pa
 default agent) or:
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-agent-setup claude codex
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-agent-setup claude codex
 # any of: claude codex antigravity opencode all · --remove … · --status
 ```
 
@@ -522,18 +522,16 @@ to OpenCode's events and answers permissions through its API. Nothing leaves you
 ## Uninstall
 
 ```sh
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-agent-setup --remove all
-~/.config/omarchy/plugins/io.github.ofa14-prog.dynamic-island/bin/dynamic-island-bar-setup --undo
-omarchy plugin remove io.github.ofa14-prog.dynamic-island
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-agent-setup --remove all
+~/.config/omarchy/plugins/io.github.sykesthelord.dynamic-island/bin/dynamic-island-bar-setup --undo
+omarchy plugin remove io.github.sykesthelord.dynamic-island
 ```
 
 ## Credits
 
 The SteelSeries battery commands come from [rivalcfg](https://github.com/flozz/rivalcfg).
 Interface icons from [Reicon](https://github.com/dqev/reicon) (MIT; base icons from Solar Icons,
-CC BY 4.0). The Omarchy theme look, the connection
-banners, the Buds page, the bar widget and the cover's flight come from
-[Dynamic Island Plus](https://github.com/ZakariaElkhadir/omarchy-dynamic-island) by Zakaria Elkhadir. Agent marks (Claude, OpenAI, Gemini, OpenCode, Copilot, Cursor, X) via Simple Icons, Antigravity via
+CC BY 4.0). Copyright holders are named in [LICENSE](LICENSE). Agent marks (Claude, OpenAI, Gemini, OpenCode, Copilot, Cursor, X) via Simple Icons, Antigravity via
 [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT);
 they are trademarks of their owners, and this project is not affiliated with any of them. See [icons/NOTICE.md](icons/NOTICE.md).
 

@@ -357,7 +357,7 @@ Item {
     running: true
     command: ["sh", "-c",
       "f=\"$HOME/.config/omarchy/shell.json\"; [ -f \"$f\" ] || f=\"${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json\"; " +
-      "jq -r '[.bar.layout.center[]? | .id? // .] | (map(select(. != \"io.github.ofa14-prog.dynamic-island\")) | length), any(. == \"io.github.ofa14-prog.dynamic-island\")' \"$f\" 2>/dev/null || printf '0\\nfalse\\n'; " +
+      "jq -r '[.bar.layout.center[]? | .id? // .] | (map(select(. != \"io.github.sykesthelord.dynamic-island\")) | length), any(. == \"io.github.sykesthelord.dynamic-island\")' \"$f\" 2>/dev/null || printf '0\\nfalse\\n'; " +
       "omarchy plugin list --json 2>/dev/null | jq -r '[.[] | select(.enabled and ((.kinds // []) | index(\"bar\")))][0].id // \"\"' | head -c 256"]
     stdout: StdioCollector {
       onStreamFinished: {

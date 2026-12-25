@@ -29,7 +29,7 @@ HOME = os.path.expanduser("~")
 # Commands this plugin has registered: from here, or from where Omarchy
 # installs it. Anything else, however similar, belongs to someone else.
 OWN_HOOKS = {HOOK, os.path.join(HOME, ".config", "omarchy", "plugins",
-                                "io.github.ofa14-prog.dynamic-island", "bin", "dynamic-island-hook")}
+                                "io.github.sykesthelord.dynamic-island", "bin", "dynamic-island-hook")}
 XDG_CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 
 AGENTS = ["claude", "codex", "antigravity", "opencode"]

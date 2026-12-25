@@ -2,8 +2,7 @@
 
 ## 1.24.0
 
-Features of [Dynamic Island Plus](https://github.com/ZakariaElkhadir/omarchy-dynamic-island) 2.0.3,
-a fork by Zakaria Elkhadir, brought to the redesigned pages.
+New features on the redesigned pages. The plugin ID is now `io.github.sykesthelord.dynamic-island`.
 
 - **Omarchy theme** look: a third tile next to Dark and Light (`"appearance": "theme"`) takes the
   theme's bar color, text, accent and status colors, live, and turns light with light themes.
