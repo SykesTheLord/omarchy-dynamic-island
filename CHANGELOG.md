@@ -21,6 +21,8 @@ New features on the redesigned pages. The plugin ID is now `io.github.sykesthelo
   `foot --server`) are told apart, through tmux too. `wtype` is no longer used.
 - **Agent setup** touches only the island's own hook handlers, keeps changes other programs make at
   the same moment, and leaves another OpenCode plugin at its path alone.
+- **OpenCode 2**: the plugin speaks its new plugin API; OpenCode 2 refused to load the old one, so no
+  session or permission reached the island. OpenCode 1 still works, from 1.18.29.
 - **Private files**: the agent socket needs a verified private runtime directory, and the shelf's
   list and clips are readable only by you.
 - With six tabs or more the tab bar shows icons only.

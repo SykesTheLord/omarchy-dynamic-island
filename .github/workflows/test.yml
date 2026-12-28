@@ -20,6 +20,11 @@ jobs:
         run: python tests/check_i18n.py
       - name: Agent setup keeps other hooks, plugins and permissions
         run: python tests/check_setup.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: OpenCode plugin reports sessions and answers permissions
+        run: node tests/check_opencode.mjs
       - name: Lid, bar and earbud helpers behave
         run: python tests/check_helpers.py
       - name: Mice, keyboards, headsets and VPN behave

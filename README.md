@@ -534,7 +534,10 @@ because agy treats any answer, even `{}`, as one) and writes one JSON line per e
 `$XDG_RUNTIME_DIR/dynamic-island/agents.sock`, in a directory only you can open. A permission
 request keeps the connection open until the island answers, and the hook hands that verdict back
 as the agent's own hook decision. OpenCode uses `agents/opencode/dynamic-island.js`, which listens
-to OpenCode's events and answers permissions through its API. Nothing leaves your machine.
+to OpenCode's events and answers permissions through its API. It works with OpenCode 2 and with
+OpenCode 1 from 1.18.29. OpenCode 2 runs plugins in a background service, so a session's terminal is
+found by its folder; with several OpenCode windows open in one folder the island cannot tell which
+is which and does not link the session to one. Nothing leaves your machine.
 
 ## Uninstall
 
